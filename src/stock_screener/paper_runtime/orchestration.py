@@ -366,6 +366,23 @@ class RuntimePlanner:
                     "than a second execution"
                 ),
             )
+        if record.status.awaits_settlement:
+            # Its orders are already at the venue. Submitting again would
+            # duplicate them, and reporting a missed window would be false —
+            # the window was not missed, the fills have not settled. So this is
+            # a no-op that says which it is, and the decision keeps its
+            # non-terminal status until the fills are in the book.
+            return RuntimeOrchestrationOutcome(
+                purpose=RunPurpose.STRATEGY_EXECUTION,
+                strategy_outcome="ALREADY_SUBMITTED_AWAITING_SETTLEMENT",
+                decision_fingerprint=record.decision_fingerprint,
+                detail=(
+                    f"decision {record.decision.decision_id} was submitted in run "
+                    f"{record.execution_run_id} and its fills are not all applied. "
+                    "Nothing is submitted again: the orders exist at the venue and a "
+                    "second submission would duplicate them"
+                ),
+            )
         if not record.status.may_execute and record.status is not DecisionStatus.DECIDED:
             raise RuntimeBindingError(
                 Code.DECISION_EXECUTION_WINDOW_MISSED,
@@ -423,12 +440,32 @@ class RuntimePlanner:
             mode=mode,
         )
         submitted = int(result.get("orders_submitted", 0))
-        record = record.advanced(
-            DecisionStatus.EXECUTION_COMPLETED,
-            at=now,
-            why=f"{submitted} order(s) submitted through the certified path",
-            execution_run_id=run_id,
-        )
+        filled = int(result.get("orders_filled", 0))
+        # Submitting is not executing. A decision whose orders reached the venue
+        # but whose fills are not all in the book keeps a non-terminal status,
+        # so a later pass can still settle them — marking it complete here
+        # dropped it out of `pending()` and lost every delayed or partial fill
+        # from the recovery path.
+        if submitted and filled < submitted:
+            record = record.advanced(
+                DecisionStatus.EXECUTION_SUBMITTED,
+                at=now,
+                why=(
+                    f"{submitted} order(s) submitted and {filled} fill(s) applied; "
+                    "awaiting settlement of the remainder"
+                ),
+                execution_run_id=run_id,
+            )
+        else:
+            record = record.advanced(
+                DecisionStatus.EXECUTION_COMPLETED,
+                at=now,
+                why=(
+                    f"{submitted} order(s) submitted and every resulting fill "
+                    "applied to the book"
+                ),
+                execution_run_id=run_id,
+            )
         store.update(record)
         return RuntimeOrchestrationOutcome(
             purpose=RunPurpose.STRATEGY_EXECUTION,

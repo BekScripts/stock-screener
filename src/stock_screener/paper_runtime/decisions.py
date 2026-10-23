@@ -69,8 +69,16 @@ class DecisionStatus(StrEnum):
     """An execution run took it. Durable before anything was submitted, so a
     crash mid-submission does not look like a decision never attempted."""
 
+    EXECUTION_SUBMITTED = "EXECUTION_SUBMITTED"
+    """Every authorised order reached the venue and the fills are not yet
+    settled into the book. **Not terminal**, deliberately: submitting is not
+    executing. A venue that acknowledges an order and fills it later, partially
+    or not at all, leaves work the runtime still owes this decision, and a
+    terminal status here would drop it out of `pending()` with nothing able to
+    return to it."""
+
     EXECUTION_COMPLETED = "EXECUTION_COMPLETED"
-    """Executed. Terminal."""
+    """Submitted *and* every resulting fill applied to the book. Terminal."""
 
     EXECUTION_BLOCKED = "EXECUTION_BLOCKED"
     """A gate refused during the execution window. Not terminal in itself: the
@@ -102,6 +110,17 @@ class DecisionStatus(StrEnum):
             DecisionStatus.EXECUTION_BLOCKED,
         }
 
+    @property
+    def awaits_settlement(self) -> bool:
+        """Whether orders are at the venue with fills not yet in the book.
+
+        Distinct from `may_execute`: nothing further may be *submitted* for
+        this decision, and the fills it produced still have to be accounted
+        for. A recovery pass reads this rather than inferring it from the
+        venue, which is the inference this state machine exists to avoid.
+        """
+        return self is DecisionStatus.EXECUTION_SUBMITTED
+
 
 #: The only transitions a decision may make. `EXECUTION_STARTED` may return to
 #: `EXECUTION_BLOCKED` because a gate can refuse after the run began — a kill
@@ -126,8 +145,22 @@ DECISION_TRANSITIONS: dict[DecisionStatus, frozenset[DecisionStatus]] = {
     ),
     DecisionStatus.EXECUTION_STARTED: frozenset(
         {
+            DecisionStatus.EXECUTION_SUBMITTED,
+            # Still reachable directly: a run that planned nothing, or whose
+            # risk-constrained outcome submitted nothing, has no fills to
+            # settle and is complete the moment it finishes.
             DecisionStatus.EXECUTION_COMPLETED,
             DecisionStatus.EXECUTION_BLOCKED,
+            DecisionStatus.EXECUTION_MISSED,
+        }
+    ),
+    DecisionStatus.EXECUTION_SUBMITTED: frozenset(
+        {
+            DecisionStatus.EXECUTION_COMPLETED,
+            # A submitted decision may still be recorded as missed: the window
+            # can close before its fills settle. It may never go back to
+            # EXECUTION_STARTED, because that would let orders already at the
+            # venue be submitted a second time.
             DecisionStatus.EXECUTION_MISSED,
         }
     ),

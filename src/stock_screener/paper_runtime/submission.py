@@ -286,6 +286,7 @@ class RuntimeSubmissionAuthority:
         execution_store, execution_journal = self._open_execution_journal(binding)
 
         results: list[dict[str, Any]] = []
+        unresolved: str = ""
         for order in plan.orders:
             context = f"order {len(results) + 1} of {len(plan.orders)} for {decision.decision_id}"
             # The gate is consulted per order, and the value it observed for
@@ -333,6 +334,18 @@ class RuntimeSubmissionAuthority:
             self._record_order_submitted(
                 run_id=run_id, plan=plan, decision=decision, order=order, outcome=outcome
             )
+            # An unsettled submission stops the batch. The venue may or may not
+            # hold that order, and sending the next one would add a second
+            # unknown to an unresolved first — the condition under which this
+            # project's own rule says resolution comes before anything else is
+            # sent. The loop breaks rather than raising: the orders that did go
+            # are already journalled, and raising here would skip the ingest and
+            # leave the decision EXECUTION_STARTED, which a later run may still
+            # execute. Breaking lets it settle to EXECUTION_SUBMITTED, which
+            # cannot return to EXECUTION_STARTED, so nothing re-submits.
+            if not _submission_is_settled(outcome):
+                unresolved = order.order_id
+                break
 
         fills = self._ingest(
             results=results,
@@ -349,9 +362,18 @@ class RuntimeSubmissionAuthority:
             "external_mutations": self.submitted,
             "risk_transformation": self.transformation.as_json(),
             "execution_plan_fingerprint": plan.fingerprint(),
+            "halted_on_unresolved_order": unresolved,
             "detail": (
-                f"{self.submitted} order(s) through the certified path for "
-                f"{len(self.transformation.approved_identities)} risk-approved name(s)"
+                (
+                    f"halted after {self.submitted} order(s): {unresolved} left remote "
+                    f"state unresolved and {len(plan.orders) - len(results)} order(s) "
+                    "were not sent. Resolution precedes any further submission"
+                )
+                if unresolved
+                else (
+                    f"{self.submitted} order(s) through the certified path for "
+                    f"{len(self.transformation.approved_identities)} risk-approved name(s)"
+                )
             ),
         }
 
@@ -1041,3 +1063,27 @@ def _event(name: str) -> Any:
     from stock_screener.paper_operations.run_journal import RunEventType
 
     return getattr(RunEventType, name)
+
+
+def _submission_is_settled(outcome: dict[str, Any]) -> bool:
+    """Whether one submission's fate is known.
+
+    Reads the submission protocol's own verdict rather than inferring it from
+    whether a remote id came back: `REMOTE_STATE_UNKNOWN` is the outcome that
+    must never be collapsed into either of the settled ones, and an absent id
+    is also what a local refusal looks like.
+
+    Args:
+        outcome: The per-order outcome the authority recorded.
+
+    Returns:
+        True when the venue's answer settled the question. An unrecognised
+        outcome is **not** treated as settled: an outcome this build does not
+        know about is exactly the case where continuing would be a guess.
+    """
+    from stock_screener.execution.external import SubmissionOutcome
+
+    try:
+        return SubmissionOutcome(str(outcome.get("outcome", ""))).is_settled
+    except ValueError:
+        return False

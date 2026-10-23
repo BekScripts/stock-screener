@@ -759,6 +759,11 @@ def execution_planner(tmp_path: Path, runtime: Any, **kwargs: Any) -> Any:
 
 def test_a_second_execution_invocation_is_a_no_op(tmp_path: Path) -> None:
     # §37. The first run completes the decision; the second recovers it.
+    #
+    # The stub reports the fill as well as the submission, because completion
+    # now means the fills reached the book — submitting one order and filling
+    # none leaves a decision awaiting settlement, which is a different case and
+    # has its own test in the P2.3.1K suite.
     from stock_screener.paper_runtime import DecisionStatus
 
     runtime, _, store = pending_decision(tmp_path)
@@ -766,7 +771,12 @@ def test_a_second_execution_invocation_is_a_no_op(tmp_path: Path) -> None:
 
     def submit(**_kwargs: Any) -> dict[str, Any]:
         calls.append(1)
-        return {"orders_submitted": 1, "planned_orders": 1, "external_mutations": 1}
+        return {
+            "orders_submitted": 1,
+            "orders_filled": 1,
+            "planned_orders": 1,
+            "external_mutations": 1,
+        }
 
     planner = execution_planner(tmp_path, runtime, submit=submit)
     first = planner(run_id="opsrun-exec", mode=None, gate=RecordingGate(), account="x", clock=None)
