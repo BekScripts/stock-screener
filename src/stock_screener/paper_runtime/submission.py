@@ -161,6 +161,7 @@ class RuntimeSubmissionAuthority:
         run_id: str,
         now: str,
         binding: PaperOperationsRuntimeBinding,
+        mode: Any = None,
     ) -> dict[str, Any]:
         """Execute a frozen decision, or report why nothing was executed.
 
@@ -171,6 +172,9 @@ class RuntimeSubmissionAuthority:
             run_id: The operational run.
             now: The operational instant.
             binding: The runtime binding.
+            mode: The requested operations mode. A mode permitting no mutation
+                is refused here as well as by the planner, because this is the
+                object that reaches the venue.
 
         Returns:
             What happened: planned and submitted counts, the risk
@@ -187,6 +191,16 @@ class RuntimeSubmissionAuthority:
 
         from .resolver import resolve_strategy
 
+        # Independent of the planner's own refusal. Two checks rather than one
+        # because this is the object that reaches the venue: a caller that
+        # forgot the planner, or a future second caller, must not be able to
+        # submit in a mode that permits no mutation.
+        if mode is not None and not bool(getattr(mode, "may_mutate", False)):
+            raise RuntimeBindingError(
+                Code.OPERATIONS_MODE_FORBIDS_MUTATION,
+                f"a submission was attempted in {mode}, which permits no broker "
+                "mutation. The authority refuses regardless of how it was reached",
+            )
         if self.risk_policy is None:
             raise RuntimeBindingError(
                 Code.RISK_POLICY_NOT_BOUND,

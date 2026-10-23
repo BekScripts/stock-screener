@@ -284,6 +284,22 @@ class RuntimePlanner:
         """
         from stock_screener.paper_operations.strategy_schedule import RunPurpose
 
+        # OBSERVE_ONLY is a structural guarantee, not a convention. The slot's
+        # purpose decides *what* a run does and the mode decides whether it may
+        # mutate; dispatching on purpose alone meant an execution slot reached
+        # the submission authority in either mode, and observation rested on an
+        # operator's arming grant happening to name the matching mode.
+        mode = kwargs.get("mode")
+        if mode is not None and not bool(getattr(mode, "may_mutate", False)):
+            raise RuntimeBindingError(
+                Code.OPERATIONS_MODE_FORBIDS_MUTATION,
+                f"this slot's purpose is execution and the run was requested in "
+                f"{mode}, which permits no broker mutation. An execution slot is "
+                "refused rather than quietly downgraded to an observation: a run "
+                "that reported success without submitting would be indistinguishable "
+                "from one that submitted",
+            )
+
         clock = kwargs.get("clock")
         now = clock.iso() if clock is not None else ""
         gate = kwargs.get("gate")
@@ -404,6 +420,7 @@ class RuntimePlanner:
             run_id=run_id,
             now=now,
             binding=self.binding,
+            mode=mode,
         )
         submitted = int(result.get("orders_submitted", 0))
         record = record.advanced(

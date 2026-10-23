@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -166,6 +166,26 @@ def author_v4(paper_runtime: Any) -> Any:
     )
 
 
+def execution_slot(paper_runtime: Any) -> Any:
+    """The schedule's first execution-purpose slot."""
+    for session in paper_runtime.calendar.sessions:
+        for slot in paper_runtime.schedule.slots_for_session(session):
+            if slot.purpose.may_mutate:
+                return slot
+    raise AssertionError("the schedule declares no execution slot")
+
+
+def bound_strategy(binding: Any) -> Any:
+    """The strategy production's resolver builds for this binding."""
+    from stock_screener.paper_runtime.resolver import resolve_strategy
+
+    return resolve_strategy(
+        strategy_id=binding.strategy_id,
+        strategy_version=binding.strategy_version,
+        strategy_fingerprint=binding.strategy_fingerprint,
+    )
+
+
 def drive_runtime_status(
     paper_runtime: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> Any:
@@ -220,9 +240,7 @@ def test_runtime_status_reports_the_superseding_binding(
 
     result = drive_runtime_status(paper_runtime, monkeypatch, tmp_path)
 
-    reported = next(
-        row for row in result.stdout.splitlines() if "binding fingerprint" in row
-    )
+    reported = next(row for row in result.stdout.splitlines() if "binding fingerprint" in row)
 
     assert result.exit_code == 0, result.stdout
     assert binding.version == RUNTIME_BINDING_V4_VERSION
@@ -404,3 +422,144 @@ def test_the_authored_policy_round_trips_the_v2_fingerprint(paper_runtime: Any) 
     assert fingerprint_of(read_risk_policy(paper_runtime.root).body()) == fingerprint_of(
         approved.body()
     )
+
+
+# --------------------------------------------------------------------------- #
+# §1 OBSERVE_ONLY is structural
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.integration
+def test_an_execution_slot_is_refused_in_observe_only(paper_runtime: Any) -> None:
+    """The planner refuses rather than reaching the submission authority.
+
+    Dispatch used to be on slot purpose alone, so an execution slot reached the
+    venue in either mode and observation rested on the arming grant happening
+    to name a matching mode. That is an authorization accident, not a guarantee.
+    """
+    from stock_screener.paper_operations import OperationsMode
+    from stock_screener.paper_runtime import Code, RuntimeBindingError
+    from stock_screener.paper_runtime.orchestration import RuntimePlanner
+
+    def never_submit(**_kwargs: Any) -> dict[str, Any]:
+        raise AssertionError("the submission authority must not be reached")
+
+    planner = RuntimePlanner(
+        root=paper_runtime.root,
+        binding=paper_runtime.binding,
+        slot=execution_slot(paper_runtime),
+        calendar=paper_runtime.calendar,
+        submit=never_submit,
+        strategy=bound_strategy(paper_runtime.binding),
+    )
+
+    with pytest.raises(RuntimeBindingError, match="permits no broker mutation") as caught:
+        planner(
+            run_id="opsrun-observe",
+            mode=OperationsMode.OBSERVE_ONLY,
+            gate=None,
+            account=paper_runtime.account,
+            clock=paper_runtime.clock,
+        )
+
+    assert caught.value.code is Code.OPERATIONS_MODE_FORBIDS_MUTATION
+
+
+@pytest.mark.integration
+def test_the_submission_authority_refuses_observe_only_independently(
+    paper_runtime: Any,
+) -> None:
+    """The second refusal, reached without the planner at all.
+
+    Two independent checks because this is the object that touches the venue: a
+    future second caller, or one that forgot the planner, must still be refused.
+    """
+    from stock_screener.paper_operations import OperationsMode
+    from stock_screener.paper_runtime import Code, RuntimeBindingError
+    from stock_screener.paper_runtime.submission import RuntimeSubmissionAuthority
+
+    authority = RuntimeSubmissionAuthority(
+        root=paper_runtime.root,
+        adapter=None,
+        risk_policy=None,
+        risk_policy_fingerprint="",
+    )
+
+    with pytest.raises(RuntimeBindingError, match="refuses regardless of how") as caught:
+        authority(
+            decision=cast("Any", None),
+            gate=None,
+            account=paper_runtime.account,
+            run_id="opsrun-direct",
+            now=NOW,
+            binding=paper_runtime.binding,
+            mode=OperationsMode.OBSERVE_ONLY,
+        )
+
+    assert caught.value.code is Code.OPERATIONS_MODE_FORBIDS_MUTATION
+
+
+@pytest.mark.integration
+def test_the_mode_refusal_precedes_every_other_check(paper_runtime: Any) -> None:
+    """It fires before the policy check, so it cannot be reached around.
+
+    The authority above was built with `risk_policy=None`, which would normally
+    raise `RISK_POLICY_NOT_BOUND` first. That it raises the mode refusal instead
+    is what proves the check sits ahead of the mutating path rather than
+    somewhere inside it.
+    """
+    from stock_screener.paper_operations import OperationsMode
+    from stock_screener.paper_runtime import Code, RuntimeBindingError
+    from stock_screener.paper_runtime.submission import RuntimeSubmissionAuthority
+
+    authority = RuntimeSubmissionAuthority(
+        root=paper_runtime.root, adapter=None, risk_policy=None, risk_policy_fingerprint=""
+    )
+
+    with pytest.raises(RuntimeBindingError) as observe:
+        authority(
+            decision=cast("Any", None),
+            gate=None,
+            account="x",
+            run_id="r",
+            now=NOW,
+            binding=paper_runtime.binding,
+            mode=OperationsMode.OBSERVE_ONLY,
+        )
+    with pytest.raises(RuntimeBindingError) as paper:
+        authority(
+            decision=cast("Any", None),
+            gate=None,
+            account="x",
+            run_id="r",
+            now=NOW,
+            binding=paper_runtime.binding,
+            mode=OperationsMode.EXTERNAL_PAPER,
+        )
+
+    assert observe.value.code is Code.OPERATIONS_MODE_FORBIDS_MUTATION
+    assert paper.value.code is Code.RISK_POLICY_NOT_BOUND
+
+
+@pytest.mark.integration
+def test_both_refusals_exist_in_production(paper_runtime: Any) -> None:
+    """Defence in depth, read off the code rather than assumed.
+
+    One refusal in the planner and one in the authority, so removing either
+    leaves the other standing.
+    """
+    import ast
+
+    refusals: dict[str, int] = {}
+    for name in ("orchestration", "submission"):
+        source = (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / f"{name}.py").read_text(
+            encoding="utf-8"
+        )
+        refusals[name] = sum(
+            1
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Attribute) and node.attr == "OPERATIONS_MODE_FORBIDS_MUTATION"
+        )
+
+    # One in each, so deleting either leaves the other standing.
+    assert refusals == {"orchestration": 1, "submission": 1}
