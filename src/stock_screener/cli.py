@@ -9491,7 +9491,7 @@ def paper_ops_run_due_command(
     )
     from stock_screener.paper_runtime import (
         RuntimeBindingError,
-        RuntimeBindingStore,
+        active_binding,
         expire_pending_executions,
     )
 
@@ -9504,7 +9504,10 @@ def paper_ops_run_due_command(
 
     root = _operations_root()
     try:
-        binding = RuntimeBindingStore(root).require()
+        # The binding *in force*, which is the supersession chain's head when
+        # there is one. Reading runtime/binding.json directly would run a
+        # revised deployment as the V1 it was bootstrapped at.
+        binding = active_binding(root)
     except RuntimeBindingError as exc:
         typer.echo(f"STOPPED: {exc}")
         raise typer.Exit(code=1) from exc
@@ -9608,7 +9611,6 @@ def paper_ops_runtime_status_command() -> None:
         AUDIT_DIRECTORY,
         RuntimeBindingError,
         RuntimeBindingHistory,
-        RuntimeBindingStore,
         StrategyDecisionStore,
         active_binding,
         missed_records,
@@ -9625,7 +9627,10 @@ def paper_ops_runtime_status_command() -> None:
     _bootstrap()
     root = _operations_root()
     try:
-        binding = RuntimeBindingStore(root).require()
+        # The binding *in force*, which is the supersession chain's head when
+        # there is one. Reading runtime/binding.json directly would run a
+        # revised deployment as the V1 it was bootstrapped at.
+        binding = active_binding(root)
     except RuntimeBindingError as exc:
         typer.echo(f"{exc}")
         raise typer.Exit(code=1) from exc
@@ -9794,7 +9799,7 @@ def paper_ops_runtime_smoke_command() -> None:
     from stock_screener.paper_runtime import (
         AlphaTraderPaperOperationsEnvironment,
         RuntimeBindingError,
-        RuntimeBindingStore,
+        active_binding,
     )
     from stock_screener.paper_runtime.profiles import (
         execution_timing_profile,
@@ -9808,7 +9813,10 @@ def paper_ops_runtime_smoke_command() -> None:
     settings = _bootstrap()
     root = _operations_root()
     try:
-        binding = RuntimeBindingStore(root).require()
+        # The binding *in force*, which is the supersession chain's head when
+        # there is one. Reading runtime/binding.json directly would run a
+        # revised deployment as the V1 it was bootstrapped at.
+        binding = active_binding(root)
     except RuntimeBindingError as exc:
         typer.echo(f"STOPPED: {exc}")
         raise typer.Exit(code=1) from exc
@@ -9944,7 +9952,7 @@ def paper_ops_soak_arm_v2_command(
     from stock_screener.paper_runtime import (
         AlphaTraderPaperOperationsEnvironment,
         RuntimeBindingError,
-        RuntimeBindingStore,
+        active_binding,
     )
     from stock_screener.paper_runtime.binding import RUNTIME_DIRECTORY
     from stock_screener.paper_runtime.operational_calendar import (
@@ -9980,7 +9988,7 @@ def paper_ops_soak_arm_v2_command(
     typer.echo("")
     typer.echo("  1/6  runtime binding")
     try:
-        binding = RuntimeBindingStore(root).require()
+        binding = active_binding(root)
         # Resolved from the binding, not chosen here: arming a soak against a
         # strategy the runtime would not run would preregister the wrong rules.
         strategy = _bound_strategy(root, binding)
