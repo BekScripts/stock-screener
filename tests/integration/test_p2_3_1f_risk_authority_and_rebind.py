@@ -747,6 +747,7 @@ def composed_after_rebind(paper_runtime: Any, mapping: Any, **overrides: Any) ->
         active_binding as _active,
     )
     from stock_screener.paper_runtime import (
+        authored_risk_policy_body,
         compose_operations,
         write_risk_policy,
         write_symbol_mapping,
@@ -754,20 +755,9 @@ def composed_after_rebind(paper_runtime: Any, mapping: Any, **overrides: Any) ->
 
     rebind(paper_runtime, mapping=mapping, **overrides)
     policy = engine_policy()
-    write_risk_policy(
-        paper_runtime.root,
-        {
-            "policy_id": policy.policy_id,
-            "policy_version": policy.policy_version,
-            "long_only": policy.long_only,
-            "max_gross_exposure": policy.max_gross_exposure,
-            "max_net_exposure": policy.max_net_exposure,
-            "max_position_weight": policy.max_position_weight,
-            "max_positions": policy.max_positions,
-            "min_cash_weight": policy.min_cash_weight,
-            "production_authorized": policy.production_authorized,
-        },
-    )
+    # Serialised through the production writer, so the authored body is exactly
+    # what the runtime's reader requires rather than a hand-copied subset.
+    write_risk_policy(paper_runtime.root, authored_risk_policy_body(policy))
     write_symbol_mapping(paper_runtime.root, mapping.authored_symbols())
 
     def handler(request: httpx.Request) -> httpx.Response:

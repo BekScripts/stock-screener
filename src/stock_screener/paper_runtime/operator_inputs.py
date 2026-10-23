@@ -56,6 +56,7 @@ __all__ = [
     "STRATEGY_AUTHORIZATION_FILENAME",
     "SYMBOL_MAPPING_FILENAME",
     "OperatorInputStatus",
+    "authored_risk_policy_body",
     "operator_input_status",
     "read_account_identity",
     "read_deployment_capability",
@@ -271,18 +272,37 @@ def read_risk_policy(root: Path) -> Any:
             cannot be parsed or omits a required limit.
     """
     from stock_screener.portfolio_risk import RiskPolicy
+    from stock_screener.portfolio_risk.policy import ConstructionMode
 
     path = _directory(root) / RISK_POLICY_FILENAME
     body = _read_body(
         path, code=Code.RUNTIME_RISK_POLICY_NOT_AUTHORED, what="the runtime risk policy"
     )
+    # Every field the owner approved, not merely the ones `RiskPolicy` needs to
+    # construct. Reconstructing a subset left the drawdown ladder, the
+    # volatility ceiling, both ADV fractions, the per-trade cap and the
+    # correlation controls to engine defaults — the loss controls, silently
+    # replaced by `EXAMPLE_POLICY_V1`'s, which declares itself unauthorised.
+    # `construction_mode` mattered most: defaulting it to
+    # NORMALIZE_TO_INVESTABLE_BUDGET was measured at 3.17x expansion on a 0.30
+    # request, which the frozen risk rule forbids outright.
     required = (
         "policy_id",
         "policy_version",
+        "construction_mode",
         "max_gross_exposure",
         "max_position_weight",
         "max_positions",
         "min_cash_weight",
+        "max_trade_notional_weight",
+        "min_position_weight",
+        "max_portfolio_volatility",
+        "max_position_adv_fraction",
+        "max_trade_adv_fraction",
+        "drawdown_bands",
+        "max_risk_metric_age_seconds",
+        "correlation_threshold",
+        "max_correlated_pair_exposure",
     )
     absent = [name for name in required if name not in body]
     if absent:
@@ -309,6 +329,16 @@ def read_risk_policy(root: Path) -> Any:
                 None if body.get("max_positions") is None else int(body["max_positions"])
             ),
             min_cash_weight=float(body["min_cash_weight"]),
+            max_trade_notional_weight=_optional_float(body["max_trade_notional_weight"]),
+            min_position_weight=_optional_float(body["min_position_weight"]),
+            max_portfolio_volatility=_optional_float(body["max_portfolio_volatility"]),
+            max_position_adv_fraction=_optional_float(body["max_position_adv_fraction"]),
+            max_trade_adv_fraction=_optional_float(body["max_trade_adv_fraction"]),
+            drawdown_bands=_drawdown_bands(body["drawdown_bands"]),
+            max_risk_metric_age_seconds=_optional_float(body["max_risk_metric_age_seconds"]),
+            correlation_threshold=_optional_float(body["correlation_threshold"]),
+            max_correlated_pair_exposure=_optional_float(body["max_correlated_pair_exposure"]),
+            construction_mode=ConstructionMode(str(body["construction_mode"])),
             production_authorized=bool(body.get("production_authorized", False)),
         )
     except Exception as exc:
@@ -804,3 +834,119 @@ def write_account_identity(root: Path, identity: Any) -> Path:
     path = _directory(root) / ACCOUNT_IDENTITY_FILENAME
     atomic_write_verified(path, identity.as_json())
     return path
+
+
+def _optional_float(value: Any) -> float | None:
+    """Read a limit that may legitimately be absent.
+
+    `None` is an explicit "no limit" in several `RiskPolicy` fields and is not
+    the same thing as the key being missing — presence is required by the caller
+    before this is reached, so a policy that forgot a field is refused while one
+    that states a field has no bound is honoured.
+
+    Args:
+        value: The authored value.
+
+    Returns:
+        The float, or `None`.
+    """
+    return None if value is None else float(value)
+
+
+def _drawdown_bands(rows: Any) -> tuple[Any, ...]:
+    """Rebuild the owner's drawdown ladder.
+
+    Each rung is `(threshold, multiplier, label)` as the artefact stores it. The
+    mode is `NORMAL` on every rung: the owner approved exposure caps and nothing
+    else, and promoting a rung to REDUCE_ONLY or HALTED here would add behaviour
+    they did not ask for — the same reasoning the authored artefact records.
+
+    Args:
+        rows: The authored bands.
+
+    Returns:
+        The bands, in the order authored.
+
+    Raises:
+        RuntimeBindingError: `RUNTIME_OPERATOR_INPUT_UNREADABLE` if a rung is not
+            a triple.
+
+        An **empty** ladder is accepted. The key is required to be present, and
+        presence is what proves nothing was dropped in transit — so `[]` is an
+        owner who approved no drawdown response, exactly as `null` elsewhere is
+        a limit they approved as unbounded. `RiskPolicy` accepts no bands and
+        applies no scaling, which is a policy, not a gap.
+    """
+    from stock_screener.portfolio_risk.drawdown import DrawdownBand
+    from stock_screener.portfolio_risk.policy import PolicyMode
+
+    if not isinstance(rows, list | tuple):
+        raise RuntimeBindingError(
+            Code.RUNTIME_OPERATOR_INPUT_UNREADABLE,
+            f"drawdown_bands must be a list of rungs; got {type(rows).__name__}",
+        )
+    bands: list[Any] = []
+    for row in rows:
+        if not isinstance(row, list | tuple) or len(row) != 3:
+            raise RuntimeBindingError(
+                Code.RUNTIME_OPERATOR_INPUT_UNREADABLE,
+                f"a drawdown band must be (threshold, multiplier, label); got {row!r}",
+            )
+        threshold, multiplier, label = row
+        bands.append(
+            DrawdownBand(
+                threshold=float(threshold),
+                max_gross_multiplier=float(multiplier),
+                mode=PolicyMode.NORMAL,
+                label=str(label),
+            )
+        )
+    return tuple(bands)
+
+
+def authored_risk_policy_body(policy: Any) -> dict[str, Any]:
+    """Serialise a `RiskPolicy` into exactly what `read_risk_policy` requires.
+
+    Writer and reader kept symmetric on purpose. The gap this closes is the one
+    an independent review found: the reader reconstructed a handful of fields
+    while callers hand-assembled bodies of their own, so a limit could be
+    approved, written and then silently replaced by an engine default. A caller
+    that serialises through here cannot produce a body the reader will refuse,
+    and a field added to the contract fails in both directions at once.
+
+    Args:
+        policy: The `RiskPolicy` to author.
+
+    Returns:
+        The body, JSON-safe. `drawdown_bands` become `(threshold, multiplier,
+        label)` triples and the construction mode becomes its string value.
+    """
+    return {
+        "policy_id": policy.policy_id,
+        "policy_version": policy.policy_version,
+        "long_only": policy.long_only,
+        # Tolerant of either form: `ConstructionMode` is a `StrEnum`, so a
+        # policy built from a raw string holds a plain `str` and one built from
+        # the enum holds a member. Both serialise to the same text.
+        "construction_mode": str(
+            getattr(policy.construction_mode, "value", policy.construction_mode)
+        ),
+        "max_gross_exposure": policy.max_gross_exposure,
+        "max_net_exposure": policy.max_net_exposure,
+        "max_position_weight": policy.max_position_weight,
+        "max_positions": policy.max_positions,
+        "min_cash_weight": policy.min_cash_weight,
+        "max_trade_notional_weight": policy.max_trade_notional_weight,
+        "min_position_weight": policy.min_position_weight,
+        "max_portfolio_volatility": policy.max_portfolio_volatility,
+        "max_position_adv_fraction": policy.max_position_adv_fraction,
+        "max_trade_adv_fraction": policy.max_trade_adv_fraction,
+        "drawdown_bands": [
+            [band.threshold, band.max_gross_multiplier, band.label]
+            for band in policy.drawdown_bands
+        ],
+        "max_risk_metric_age_seconds": policy.max_risk_metric_age_seconds,
+        "correlation_threshold": policy.correlation_threshold,
+        "max_correlated_pair_exposure": policy.max_correlated_pair_exposure,
+        "production_authorized": policy.production_authorized,
+    }

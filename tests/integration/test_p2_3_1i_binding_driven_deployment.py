@@ -282,6 +282,20 @@ def author_policy(root: Path, **overrides: Any) -> None:
         "max_position_weight": 1.0,
         "max_positions": None,
         "min_cash_weight": 0.0,
+        # The remaining owner-approved fields the runtime requires. `None` is
+        # "no limit" here deliberately: these chain tests are about routing and
+        # authority, not about risk constraining them, and the runtime refuses a
+        # policy that simply omits a field.
+        "construction_mode": "PRESERVE_ABSOLUTE_WEIGHTS",
+        "max_trade_notional_weight": None,
+        "min_position_weight": None,
+        "max_portfolio_volatility": None,
+        "max_position_adv_fraction": None,
+        "max_trade_adv_fraction": None,
+        "drawdown_bands": [[-0.20, 0.0, "drawdown>=20%"]],
+        "max_risk_metric_age_seconds": 345600.0,
+        "correlation_threshold": None,
+        "max_correlated_pair_exposure": None,
         "production_authorized": False,
     }
     policy.update(overrides)
