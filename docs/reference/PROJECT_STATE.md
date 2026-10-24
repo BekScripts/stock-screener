@@ -36,8 +36,73 @@ appears without the run or the test that produced it.
 
 ## Current phase
 
-**P2.3.1J — account identity separated from deployment capability — is the
-current checkpoint**, on `feat/p2-execution-engine`. The real runtime is still
+**P2.3.1K — the nine review findings, fixed — is the current checkpoint**, on
+`feat/p2-execution-engine`. The real runtime is still bound to V1, still not
+armed, still `KILLED / CONTROL_STATE_UNVERIFIABLE`, and still holds no operator
+deployment artefacts.
+
+An independent review of the deployment work returned nine findings. **All nine
+verified**, three of them contradicting rules this page already stated, and one
+meaning the supersession chain was inert in production while the suite stayed
+green. Eight are fixed; the ninth is fixed in part, with the remainder named.
+
+| Finding | Outcome |
+| --- | --- |
+| CLI read the origin binding, not the chain head | **fixed** — all four commands resolve the binding in force |
+| Runtime reconstructed 3 of 13 approved risk limits | **fixed** — every field, symmetric writer |
+| OBSERVE_ONLY could reach the venue | **fixed** — two independent refusals |
+| `EXECUTION_COMPLETED` set on submission | **fixed** — non-terminal `EXECUTION_SUBMITTED` |
+| Batch continued after an unresolved submission | **fixed** — halts, cannot re-submit |
+| `remote_state_unknown` was a literal `False` | **part** — now derived; three-way comparison named as unavailable |
+| Routing map unauthenticated | **fixed** — pinned by the V4 binding |
+| V4 account identity unchecked | **fixed** — compared to the predecessor's account |
+| Bootstrap provenance drifted | **fixed** — resolved from the chain origin |
+
+**The worst of them was the cheapest to fix and the hardest to see.** Every
+operational command read `runtime/binding.json` through
+`RuntimeBindingStore.require()` — the binding a runtime was *bootstrapped* at.
+`active_binding`, which resolves the chain and already failed closed on one that
+does not verify, was called in exactly one place: a status display. So a revised
+deployment would have run as V1 whatever its chain said, and the whole V3/V4
+contract was inert.
+
+The suite could not see it. Every harness passed `active_binding(root)` into
+`compose_operations` itself, so **the tests were more correct than the code they
+tested**. The guard that closes it drives the real CLI command.
+
+**What the risk-policy finding cost.** `read_risk_policy` reconstructed three
+limits and dropped ten — the whole drawdown ladder, the volatility ceiling, both
+ADV fractions, the per-trade cap, both correlation controls and
+`min_position_weight` — each then supplied by `EXAMPLE_POLICY_V1`, which declares
+itself unauthorised. `construction_mode` mattered most: defaulting it to
+`NORMALIZE_TO_INVESTABLE_BUDGET` was measured at 3.17× expansion on a 0.30
+request, so a runtime reading the authorised policy could have *expanded* the
+exposure the strategy asked for. `authored_risk_policy_body` closes the
+asymmetry that allowed it — a caller cannot now produce a body the reader
+refuses.
+
+**Submitting is not executing.** `EXECUTION_SUBMITTED` is non-terminal, reached
+when orders went out and the fills are not all in the book, and cannot return to
+`EXECUTION_STARTED`. That is what makes the unresolved-submission halt safe:
+breaking the loop rather than raising lets the decision settle to a state from
+which nothing re-submits. Raising would have left it `EXECUTION_STARTED`, which a
+later run may still execute — re-sending the order the venue might already hold.
+
+**One finding is only partly fixed, and the report says so.**
+`remote_state_unknown` is now derived from the submission log, where an intent
+without a resolution *is* an unresolved remote state — evidence recorded since
+P2.2 that nothing read. But the reviewed three-way `reconcile_external` needs the
+submitted orders and their filled quantities, and this runtime retains neither:
+the execution journal records no quantity of its own, by design and with a test
+enforcing it. The canary can call the reconciler only because it holds its two
+orders in memory. Wiring it into operations needs a durable order/fill record
+first, so the reconciliation report now carries
+`journal_comparison: NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD` rather than
+looking complete.
+
+**P2.3.1J remains in force below**, unchanged.
+
+**P2.3.1J — account identity separated from deployment capability**, on `feat/p2-execution-engine`. The real runtime is still
 bound to V1, still not armed, still `KILLED / CONTROL_STATE_UNVERIFIABLE`, and
 still holds **no** operator deployment artefacts.
 
@@ -880,6 +945,15 @@ frozen at the same commit; P2 branched from it.
 | P2.3.1J operator artefacts | **6** for V4; account identity is fingerprint-pinned |
 | P2.3.1J real runtime | untouched — still V1, 0 operator files, 0 supersessions |
 | P2.3.1J mapping refresh | **not performed** — deferred to the refresh phase |
+| P2.3.1K review findings | 9 raised, **9 verified**, 8 fixed, 1 partially fixed with the gap named |
+| P2.3.1K binding resolution | all 4 operational CLI commands resolve the chain head |
+| P2.3.1K risk limits | **13 of 13** reconstructed; writer and reader symmetric |
+| P2.3.1K OBSERVE_ONLY | two independent refusals, planner and authority |
+| P2.3.1K decision states | `EXECUTION_SUBMITTED` non-terminal; completion means fills applied |
+| P2.3.1K unresolved submission | batch halts; the decision cannot re-submit |
+| P2.3.1K `remote_state_unknown` | derived from the submission log, no longer a literal |
+| P2.3.1K routing map | pinned by `symbol_mapping_fingerprint` on the V4 binding |
+| P2.3.1K real runtime | untouched — still V1, 0 operator files, 0 supersessions |
 | H2 broker-paper orders | **NOT AUTHORISED** — its own frozen ladder says so |
 | Live trading | **NOT IMPLEMENTED, NOT AUTHORIZED** |
 | Production risk thresholds | **NOT AUTHORIZED** |
@@ -916,6 +990,31 @@ permit a fractional order for one that cannot take it.
 `EXAMPLE_POLICY_V1`'s 20, which declares itself unauthorised. Every
 owner-approved limit is therefore stated explicitly, and a field the engine
 cannot express is refused rather than left to inherit.
+
+**A test harness more correct than production hides the defect it should
+catch (P2.3.1K).** Every deployment harness resolved the active binding
+explicitly and handed it to `compose_operations`; production read the origin
+instead. The suite was green for a year's worth of phases with the whole
+supersession chain inert. A guard for anything the CLI composes has to drive the
+CLI.
+
+**A source scan anchored on a relative path tests nothing (P2.3.1K).** The test
+conftest moves each test to a temporary directory, so `Path("src/...")` globs
+nothing and the assertion passes vacuously. Three scans were doing that. One of
+them, once anchored, immediately failed on a legitimate `round` of a reported
+ratio — so a rule asserted as "no arithmetic anywhere" became two precise
+assertions instead of one false one.
+
+**An engine default reaches the runtime through the reader, not only the
+artefact (P2.3.1K).** P2.3.1F established that omitting a limit silently adopts
+`EXAMPLE_POLICY_V1`'s. The authored artefact stated all thirteen and the *reader*
+dropped ten, which is the same defect one layer further in. A writer that cannot
+produce what the reader requires is how the asymmetry survives review.
+
+**Submitting is not executing (P2.3.1K).** A terminal status on submission drops
+a decision out of the pending set with its fills unaccounted for. The
+non-terminal state is also what makes halting a batch safe rather than
+destructive: break and settle, never raise and leave it re-executable.
 
 **Identity and capability are different authorities (P2.3.1J).** "Is this my
 account?" is a fact about the venue; "may this deployment send a fraction?" is a
