@@ -295,9 +295,7 @@ def classify(
     comment_decision = _comment_decision(head_sha, issue_comments)
 
     matching_reviews = [
-        review
-        for review in reviews
-        if _is_codex(review) and _review_matches_head(review, head_sha)
+        review for review in reviews if _is_codex(review) and _review_matches_head(review, head_sha)
     ]
     known_review_ids = {
         review_id

@@ -102,6 +102,46 @@ def account_identity() -> Any:
     )
 
 
+def _revise_again(paper_runtime: Any, **overrides: Any) -> Any:
+    """A second revision over an already-revised runtime.
+
+    Used to show that provenance resolves to the chain origin rather than to
+    the immediate predecessor, and that account continuity is checked against
+    the account the books belong to.
+    """
+    mapping = full_mapping()
+    universe = fractionable_universe(mapping)
+    capability = deployment_capability(mapping, universe)
+    strategy = CompounderMonthlyFractionableStrategy(universe)
+    grant = StrategyDeploymentAuthorizationV2(
+        authorization_id="TEST_GRANT_V2_SECOND",
+        strategy_id=strategy.strategy_id,
+        strategy_version=strategy.strategy_version,
+        strategy_fingerprint=strategy.fingerprint(),
+        deployment_universe_version=DEPLOYMENT_UNIVERSE_VERSION,
+        deployment_universe_fingerprint=universe.fingerprint(),
+        code_commit="9ef7151",
+        created_at=NOW,
+    )
+    settings: dict[str, Any] = {
+        "root": paper_runtime.root,
+        "strategy": strategy,
+        "authorization": grant,
+        "risk_policy": paper_risk_policy_v2(),
+        "mapping": mapping,
+        "universe": universe,
+        "capability": capability,
+        "account_binding_fingerprint": paper_runtime.account,
+        "account_identity": account_identity(),
+        "reason": "a second reviewed revision",
+        "now": "2026-11-03T14:35:00+00:00",
+        "code_commit": "9ef7151",
+        "confirmed": True,
+    }
+    settings.update(overrides)
+    return revise_deployment(**settings)
+
+
 def author_v4(paper_runtime: Any) -> Any:
     """Revise a temporary runtime to a V4 deployment, writing every artefact."""
     root = paper_runtime.root
@@ -996,3 +1036,199 @@ def test_the_journal_comparison_gap_is_named_rather_than_implied() -> None:
     )
 
     assert "NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD" in source
+
+
+# --------------------------------------------------------------------------- #
+# §3 the routing map is pinned
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.integration
+def test_the_v4_binding_pins_the_routing_map(paper_runtime: Any) -> None:
+    """The one deployment artefact that had no binding field.
+
+    `_require_deployment_authority` cross-checked claims recorded *inside* the
+    universe and capability. The routing map — what the adapter turns an
+    identity into a venue symbol with — was loaded unverified.
+    """
+    from stock_screener.paper_runtime import read_symbol_mapping, symbol_mapping_fingerprint
+
+    binding = author_v4(paper_runtime)
+    authored = read_symbol_mapping(paper_runtime.root)
+
+    assert binding.symbol_mapping_fingerprint == symbol_mapping_fingerprint(authored)
+    assert binding.symbol_mapping_fingerprint
+
+
+@pytest.mark.integration
+def test_a_rerouted_symbol_is_refused(paper_runtime: Any) -> None:
+    """The attack the gap allowed: one holding pointed at another ticker.
+
+    Every other fingerprint — universe, capability, mapping-of-record,
+    identity — still matches, because none of them covers this file.
+    """
+    from stock_screener.paper_runtime import Code, RuntimeBindingError, read_symbol_mapping
+
+    binding = author_v4(paper_runtime)
+    path = paper_runtime.root / "runtime" / "symbol_mapping.json"
+    body = json.loads(path.read_text(encoding="utf-8"))
+    body["symbols"][0]["symbol"] = "ZZZ"
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+    with pytest.raises(RuntimeBindingError, match="digests to") as caught:
+        read_symbol_mapping(
+            paper_runtime.root, expected_fingerprint=binding.symbol_mapping_fingerprint
+        )
+
+    assert caught.value.code is Code.RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH
+
+
+@pytest.mark.integration
+def test_a_changed_fractionability_declaration_is_refused(paper_runtime: Any) -> None:
+    """Fractionability is part of routing, so it is part of the digest."""
+    from stock_screener.paper_runtime import RuntimeBindingError, read_symbol_mapping
+
+    binding = author_v4(paper_runtime)
+    path = paper_runtime.root / "runtime" / "symbol_mapping.json"
+    body = json.loads(path.read_text(encoding="utf-8"))
+    body["symbols"][-1]["fractionable"] = True
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+    with pytest.raises(RuntimeBindingError, match="digests to"):
+        read_symbol_mapping(
+            paper_runtime.root, expected_fingerprint=binding.symbol_mapping_fingerprint
+        )
+
+
+@pytest.mark.integration
+def test_production_pins_the_routing_map_against_the_binding() -> None:
+    """Read off the composition root: the pin is passed, not merely available."""
+    import ast
+
+    tree = ast.parse(
+        (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / "composition.py").read_text(
+            encoding="utf-8"
+        )
+    )
+    pinned = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", "") == "read_symbol_mapping"
+        and any(keyword.arg == "expected_fingerprint" for keyword in node.keywords)
+    ]
+
+    # Exactly one load, and it passes the pin rather than merely having it
+    # available.
+    assert len(pinned) == 1
+
+
+@pytest.mark.integration
+def test_one_definition_digests_the_routing_map() -> None:
+    """Two digests of the same artefact would disagree and read as tamper."""
+    import ast
+
+    source = (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / "rebind.py").read_text(
+        encoding="utf-8"
+    )
+    tree = ast.parse(source)
+    helper = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "_authored_symbol_mapping_fingerprint"
+    )
+    called = {
+        getattr(node.func, "attr", "") or getattr(node.func, "id", "")
+        for node in ast.walk(helper)
+        if isinstance(node, ast.Call)
+    }
+
+    assert "symbol_mapping_fingerprint" in called
+    assert "fingerprint_of" not in called
+
+
+@pytest.mark.integration
+def test_a_v1_root_needs_no_routing_map_pin(paper_runtime: Any) -> None:
+    """Additive: a binding naming no pin loads the map as it always did."""
+    from stock_screener.paper_runtime import read_symbol_mapping
+
+    write_symbol_mapping(
+        paper_runtime.root,
+        [{"kind": "COMPANY", "identity_id": 1, "symbol": "AAA", "fractionable": True}],
+    )
+
+    assert read_symbol_mapping(paper_runtime.root) is not None
+
+
+# --------------------------------------------------------------------------- #
+# §4 and §9 account continuity and origin provenance
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.integration
+def test_a_revision_refuses_an_identity_for_another_account(paper_runtime: Any) -> None:
+    """§4. The identity was recorded without being checked at all.
+
+    The composition-time check compares it to the *configured* venue, which
+    passes whenever configuration points at the same wrong account. So the
+    transition has to compare it to the account the books already belong to.
+    """
+    from stock_screener.execution.external import (
+        BrokerEnvironment,
+        ExternalBrokerAccountIdentity,
+        account_fingerprint,
+    )
+    from stock_screener.paper_runtime import Code, RuntimeBindingError
+
+    author_v4(paper_runtime)
+    other = ExternalBrokerAccountIdentity(
+        provider="ALPACA",
+        environment=BrokerEnvironment.PAPER,
+        account_fingerprint_hex=account_fingerprint("paper-account-9"),
+    )
+
+    with pytest.raises(RuntimeBindingError, match="never changes the account") as caught:
+        _revise_again(paper_runtime, account_identity=other)
+
+    assert caught.value.code is Code.RUNTIME_REBIND_REFUSED
+
+
+@pytest.mark.integration
+def test_the_bootstrap_digest_comes_from_the_chain_origin(paper_runtime: Any) -> None:
+    """§9. A mid-chain hop is not the binding these books were opened under.
+
+    On V1 -> V4 -> V4 the second revision's predecessor is a V4 binding whose
+    `account_binding_fingerprint` is what *that* rebind bound. Taking it would
+    let provenance drift one hop at a time.
+    """
+    first = author_v4(paper_runtime)
+    second = _revise_again(paper_runtime)
+    origin = paper_runtime.binding.account_binding_fingerprint
+
+    assert first.bootstrap_account_binding_fingerprint == origin
+    assert second.bootstrap_account_binding_fingerprint == origin
+
+
+@pytest.mark.integration
+def test_the_bootstrap_digest_is_never_recomputed() -> None:
+    """Provenance is read, never re-derived under today's capabilities."""
+    import ast
+
+    tree = ast.parse(
+        (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / "rebind.py").read_text(
+            encoding="utf-8"
+        )
+    )
+    helper = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "_bootstrap_account_digest"
+    )
+    called = {
+        getattr(node.func, "attr", "") or getattr(node.func, "id", "")
+        for node in ast.walk(helper)
+        if isinstance(node, ast.Call)
+    }
+
+    assert not called & {"binding_fingerprint", "account_fingerprint", "paper"}
+    assert "require" in called

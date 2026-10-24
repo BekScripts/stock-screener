@@ -461,8 +461,7 @@ class RuntimePlanner:
                 DecisionStatus.EXECUTION_COMPLETED,
                 at=now,
                 why=(
-                    f"{submitted} order(s) submitted and every resulting fill "
-                    "applied to the book"
+                    f"{submitted} order(s) submitted and every resulting fill applied to the book"
                 ),
                 execution_run_id=run_id,
             )

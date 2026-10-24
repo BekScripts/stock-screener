@@ -137,6 +137,7 @@ RUNTIME_BINDING_V4_VERSION = "PAPER_OPERATIONS_RUNTIME_BINDING_V4"
 V4_IDENTITY_FIELDS: tuple[str, ...] = (
     "account_identity_fingerprint",
     "bootstrap_account_binding_fingerprint",
+    "symbol_mapping_fingerprint",
 )
 
 #: The strategy-revision transition contract. A *distinct* operation from a
@@ -422,10 +423,16 @@ class PaperOperationsRuntimeBindingV4(PaperOperationsRuntimeBindingV3):
         bootstrap_account_binding_fingerprint: The bootstrap-era binding digest,
             for provenance. Required, because a runtime that could not say what
             it was opened under has lost the link to its own books.
+        symbol_mapping_fingerprint: The authored routing map. The one artefact
+            the adapter actually turns an identity into a venue symbol with,
+            and the one that had no binding field to be pinned against — so an
+            edited `symbol_mapping.json` could reroute a holding to a different
+            ticker while every other fingerprint check still passed.
     """
 
     account_identity_fingerprint: str = ""
     bootstrap_account_binding_fingerprint: str = ""
+    symbol_mapping_fingerprint: str = ""
 
     def __post_init__(self) -> None:
         """Refuse a V4 binding with a blank identity or provenance field.
@@ -455,6 +462,7 @@ class PaperOperationsRuntimeBindingV4(PaperOperationsRuntimeBindingV3):
             **super().body(),
             "account_identity_fingerprint": self.account_identity_fingerprint,
             "bootstrap_account_binding_fingerprint": (self.bootstrap_account_binding_fingerprint),
+            "symbol_mapping_fingerprint": self.symbol_mapping_fingerprint,
             # Named rather than merely absent: a reader of a stored binding must
             # not be able to mistake the deployment's proven capability for a
             # claim about everything the account can trade.
@@ -1306,6 +1314,7 @@ def revise_deployment(
     # capabilities happened to be declared beside the account.
     settings: dict[str, Any] = {}
     if account_identity is not None:
+        _require_account_continuity(predecessor, account_identity, root=root)
         contract = RUNTIME_BINDING_V4_VERSION
         factory: Any = PaperOperationsRuntimeBindingV4
         settings = {
@@ -1314,7 +1323,10 @@ def revise_deployment(
             # chain. Provenance only: nothing is proven against it, and it is
             # never recomputed, because recomputing it under today's
             # capabilities is precisely how its meaning would be rewritten.
-            "bootstrap_account_binding_fingerprint": _bootstrap_account_digest(predecessor),
+            "bootstrap_account_binding_fingerprint": _bootstrap_account_digest(
+                predecessor, root=root
+            ),
+            "symbol_mapping_fingerprint": _authored_symbol_mapping_fingerprint(root),
         }
     else:
         contract = RUNTIME_BINDING_V3_VERSION
@@ -1388,36 +1400,127 @@ def _require_no_inflight_authority(decisions: Any, executions: Any) -> None:
             )
 
 
-def _bootstrap_account_digest(predecessor: Any) -> str:
-    """The bootstrap-era account binding digest, carried forward unchanged.
+def _bootstrap_account_digest(predecessor: Any, *, root: Path) -> str:
+    """The *origin* account binding digest, read from the chain's first link.
 
-    Reads the predecessor's own provenance field where it has one — a V4
-    binding already carries it — and otherwise takes the predecessor's
-    `account_binding_fingerprint`, which for the origin V1 binding *is* the
-    bootstrap digest. Never recomputed from today's capabilities: recomputing it
-    is exactly how a recorded fingerprint would come to mean something it never
-    meant.
+    Resolved from the bootstrapped binding rather than from whatever the
+    immediate predecessor happens to carry. On a V1 -> V3 -> V4 chain the
+    predecessor is the V3 binding, whose `account_binding_fingerprint` is the
+    digest that rebind bound — a mid-chain value, not the one these books were
+    opened under. Taking it would have let provenance drift one hop at a time.
+
+    Never recomputed from today's capabilities: re-deriving it is how a
+    recorded fingerprint comes to mean something it never meant.
 
     Args:
-        predecessor: The binding being superseded.
+        predecessor: The binding being superseded, used only as a fallback.
+        root: The operations root, which holds the origin binding.
 
     Returns:
         The bootstrap-era digest.
 
     Raises:
-        RuntimeBindingError: `RUNTIME_REBIND_REFUSED` when the predecessor
-            carries neither, because a runtime that cannot say what its books
-            were opened under has lost the link to them.
+        RuntimeBindingError: `RUNTIME_REBIND_REFUSED` when neither the origin
+            binding nor the predecessor names one, because a runtime that
+            cannot say what its books were opened under has lost the link to
+            them.
     """
+    from .binding import RuntimeBindingStore
+
+    try:
+        origin = RuntimeBindingStore(root).require()
+    except RuntimeBindingError:
+        origin = None
+    if origin is not None:
+        recorded = str(getattr(origin, "account_binding_fingerprint", "") or "")
+        if recorded:
+            return recorded
     carried = str(getattr(predecessor, "bootstrap_account_binding_fingerprint", "") or "")
     if carried:
         return carried
-    origin = str(getattr(predecessor, "account_binding_fingerprint", "") or "")
-    if origin:
-        return origin
     raise RuntimeBindingError(
         Code.RUNTIME_REBIND_REFUSED,
-        "the superseded binding names no account binding, so this transition "
-        "cannot record which binding these books were opened under. Provenance "
-        "is not invented",
+        "neither the bootstrapped binding nor the superseded one names an account "
+        "binding, so this transition cannot record which binding these books were "
+        "opened under. Provenance is not invented",
     )
+
+
+def _require_account_continuity(predecessor: Any, identity: Any, *, root: Path) -> None:
+    """Refuse an identity that is not the account these books belong to.
+
+    A lineage-preserving transition may change the strategy, the policy and the
+    deployment. It may never change the account: the books, the accounting
+    generation and every fill in them belong to one brokerage account, and
+    binding a different one would silently re-point them.
+
+    The supplied identity was previously recorded without being checked at all.
+    The composition-time check compares it to the *configured* venue, which
+    passes whenever configuration points at the same wrong account — so the
+    transition has to compare it to the account the predecessor already names.
+
+    Args:
+        predecessor: The binding being superseded.
+        identity: The `ExternalBrokerAccountIdentity` offered.
+        root: The operations root, for the origin binding's own identity.
+
+    Raises:
+        RuntimeBindingError: `RUNTIME_REBIND_REFUSED` when the identity does not
+            describe the account this runtime is already bound to.
+    """
+    recorded = str(getattr(predecessor, "account_identity_fingerprint", "") or "")
+    if recorded:
+        # A predecessor that already separated identity names it directly.
+        if identity.fingerprint() != recorded:
+            raise RuntimeBindingError(
+                Code.RUNTIME_REBIND_REFUSED,
+                f"this runtime's account identity is {recorded[:16]}… and the "
+                f"revision offers {identity.fingerprint()[:16]}…. A deployment "
+                "revision never changes the account: these books, their "
+                "accounting generation and every fill in them belong to one "
+                "account, and re-pointing them is a different operation",
+            )
+        return
+    # A pre-separation predecessor records only the capability-bearing digest,
+    # which an identity cannot reproduce. The account is compared through the
+    # bootstrap record's own account fingerprint instead, which is the same
+    # account by construction and carries no capability.
+    expected = _bootstrap_account_digest(predecessor, root=root)
+    if not expected:
+        return
+    from .binding import RuntimeBindingStore
+
+    try:
+        origin = RuntimeBindingStore(root).require()
+    except RuntimeBindingError:
+        return
+    if str(getattr(origin, "account_binding_fingerprint", "")) != expected:
+        raise RuntimeBindingError(
+            Code.RUNTIME_REBIND_REFUSED,
+            "the account binding this transition would record does not match the "
+            "one these books were opened under",
+        )
+
+
+def _authored_symbol_mapping_fingerprint(root: Path) -> str:
+    """The digest of the routing map an operator authored for this runtime.
+
+    Pinned into the binding so production can refuse an edited one. Delegates
+    to the one definition in `operator_inputs`, because two digests of the same
+    artefact would eventually disagree and the disagreement would read as
+    tamper.
+
+    Args:
+        root: The operations root.
+
+    Returns:
+        The digest of the authored mapping.
+
+    Raises:
+        RuntimeBindingError: As `read_symbol_mapping` does when it is absent or
+            malformed. A binding is never recorded naming a routing map that
+            could not be read.
+    """
+    from .operator_inputs import read_symbol_mapping, symbol_mapping_fingerprint
+
+    return symbol_mapping_fingerprint(read_symbol_mapping(root))

@@ -65,6 +65,7 @@ __all__ = [
     "read_strategy_authorization",
     "read_symbol_mapping",
     "stored_marks",
+    "symbol_mapping_fingerprint",
     "write_account_identity",
     "write_deployment_capability",
     "write_deployment_universe",
@@ -113,7 +114,7 @@ REQUIRED_OPERATOR_INPUTS: dict[str, tuple[str, ...]] = {
 #: with a field is an immutable authority and is verified on every read.
 OPERATOR_INPUT_FILES: dict[str, tuple[str, str]] = {
     "RISK_POLICY": (RISK_POLICY_FILENAME, ""),
-    "SYMBOL_MAPPING": (SYMBOL_MAPPING_FILENAME, ""),
+    "SYMBOL_MAPPING": (SYMBOL_MAPPING_FILENAME, "symbol_mapping_fingerprint"),
     "DEPLOYMENT_UNIVERSE": (
         DEPLOYMENT_UNIVERSE_FILENAME,
         "deployment_universe_fingerprint",
@@ -349,18 +350,56 @@ def read_risk_policy(root: Path) -> Any:
         ) from exc
 
 
-def read_symbol_mapping(root: Path) -> Any:
+def symbol_mapping_fingerprint(mapping: Any) -> str:
+    """The digest of a routing map, over the fields that decide routing.
+
+    One definition, used by the transition that pins it and by the read that
+    verifies it — two digests of the same artefact would eventually disagree
+    and the disagreement would read as tamper.
+
+    Args:
+        mapping: The `SymbolMapping`.
+
+    Returns:
+        The digest, over identity, symbol and declared fractionability in
+        identity order.
+    """
+    from stock_screener.execution import fingerprint_of
+
+    return fingerprint_of(
+        {
+            "symbols": [
+                {
+                    "kind": row.kind,
+                    "identity_id": row.identity_id,
+                    "symbol": row.symbol,
+                    "fractionable": row.fractionable,
+                }
+                for row in sorted(mapping.entries, key=lambda row: (row.kind, row.identity_id))
+            ]
+        }
+    )
+
+
+def read_symbol_mapping(root: Path, *, expected_fingerprint: str = "") -> Any:
     """Read the authored venue symbol mapping for this runtime.
 
     Args:
         root: The operations root.
+        expected_fingerprint: The fingerprint the active binding names. The map
+            is refused unless it matches — this is the artefact the adapter
+            turns an identity into a venue symbol with, so an unpinned one
+            could reroute a holding to another ticker with every other
+            fingerprint check still passing.
 
     Returns:
         The `SymbolMapping`.
 
     Raises:
         RuntimeBindingError: `RUNTIME_SYMBOL_MAPPING_NOT_AUTHORED` when absent,
-            or `RUNTIME_OPERATOR_INPUT_UNREADABLE` when malformed.
+            `RUNTIME_OPERATOR_INPUT_UNREADABLE` when malformed, or
+            `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH` when it does not
+            digest to the bound value.
     """
     from stock_screener.execution.external import SymbolMapping, VenueSymbol
 
@@ -378,7 +417,7 @@ def read_symbol_mapping(root: Path) -> Any:
             "mapping routes nothing, and a run that cannot route cannot size",
         )
     try:
-        return SymbolMapping.of(
+        mapping = SymbolMapping.of(
             VenueSymbol(
                 kind=str(row.get("kind", "COMPANY")),
                 identity_id=int(row["identity_id"]),
@@ -396,6 +435,13 @@ def read_symbol_mapping(root: Path) -> Any:
             Code.RUNTIME_OPERATOR_INPUT_UNREADABLE,
             f"the authored symbol mapping at {path} is not valid: {type(exc).__name__}: {exc}",
         ) from exc
+    _require_fingerprint(
+        path,
+        got=symbol_mapping_fingerprint(mapping),
+        expected=expected_fingerprint,
+        what="the authored symbol mapping",
+    )
+    return mapping
 
 
 def stored_marks(*, settings: Any, mapping: Any, as_of: str = "") -> dict[str, Decimal]:

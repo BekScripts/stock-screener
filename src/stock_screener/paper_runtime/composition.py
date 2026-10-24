@@ -303,7 +303,12 @@ def compose_operations(
     # Both operator inputs are read before the authority is built, so a run
     # that cannot size an order says which artefact is missing rather than
     # failing later with a guessed number.
-    mapping = read_symbol_mapping(root)
+    # Pinned where the binding names one. The routing map decides which venue
+    # symbol a durable identity reaches, so an unverified one could reroute a
+    # holding while every other fingerprint check still passed.
+    mapping = read_symbol_mapping(
+        root, expected_fingerprint=str(getattr(binding, "symbol_mapping_fingerprint", "") or "")
+    )
     risk_policy = read_risk_policy(root)
     # The deployment authority, read from the binding rather than chosen here.
     # A binding that names a universe fingerprint gets exactly that universe or
