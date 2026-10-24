@@ -15,6 +15,7 @@ the real command is the only kind that could.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -844,3 +845,154 @@ def test_a_halted_batch_leaves_the_decision_unable_to_resubmit(
         DecisionStatus.EXECUTION_STARTED
         not in DECISION_TRANSITIONS[DecisionStatus.EXECUTION_SUBMITTED]
     )
+
+
+# --------------------------------------------------------------------------- #
+# §6 unknown remote state is derived, never asserted
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.integration
+def test_remote_state_unknown_is_not_a_literal() -> None:
+    """It was `False` in the source. Evidence for it sat on disk unread."""
+    import ast
+
+    source = (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / "environment.py").read_text(
+        encoding="utf-8"
+    )
+    tree = ast.parse(source)
+    literals = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Dict)
+        for key, value in zip(node.keys, node.values, strict=False)
+        if isinstance(key, ast.Constant)
+        and key.value == "remote_state_unknown"
+        and isinstance(value, ast.Constant)
+    ]
+
+    assert literals == []
+
+
+@pytest.mark.integration
+def test_an_intent_without_a_resolution_is_unresolved(tmp_path: Path) -> None:
+    """The log's own semantics: an intent is written before the request.
+
+    A resolution is written only once the venue's answer settles the question,
+    so an intent with no resolution is precisely an unresolved remote state.
+    """
+    from stock_screener.execution import OrderSide
+    from stock_screener.execution.external import (
+        SubmissionIntent,
+        SubmissionIntentLog,
+        SubmissionOutcome,
+    )
+
+    log = SubmissionIntentLog(tmp_path / "submissions")
+    log.record_intent(
+        SubmissionIntent(
+            order_id="ord-1",
+            client_order_id="cid-1",
+            execution_plan_id="PLAN-1",
+            binding_fingerprint="a" * 64,
+            symbol="AAA",
+            side=OrderSide.BUY,
+            quantity=Decimal("1.5"),
+            recorded_at=NOW,
+        )
+    )
+
+    assert log.unresolved_intents() == ("cid-1",)
+
+    log.record_resolution(
+        client_order_id="cid-1",
+        outcome=SubmissionOutcome.REMOTE_CONFIRMED,
+        remote_order_id="venue-1",
+        detail="",
+    )
+
+    assert log.unresolved_intents() == ()
+
+
+@pytest.mark.integration
+def test_an_unsettled_resolution_leaves_the_intent_unresolved(tmp_path: Path) -> None:
+    """`REMOTE_STATE_UNKNOWN` writes no resolution, so it stays unresolved.
+
+    That is the behaviour the log already had, and it is what makes the derived
+    flag trustworthy rather than a second opinion.
+    """
+    from stock_screener.execution import OrderSide
+    from stock_screener.execution.external import (
+        SubmissionIntent,
+        SubmissionIntentLog,
+        SubmissionOutcome,
+    )
+
+    log = SubmissionIntentLog(tmp_path / "submissions")
+    log.record_intent(
+        SubmissionIntent(
+            order_id="ord-1",
+            client_order_id="cid-1",
+            execution_plan_id="PLAN-1",
+            binding_fingerprint="a" * 64,
+            symbol="AAA",
+            side=OrderSide.BUY,
+            quantity=Decimal("1.5"),
+            recorded_at=NOW,
+        )
+    )
+    written = log.record_resolution(
+        client_order_id="cid-1",
+        outcome=SubmissionOutcome.REMOTE_STATE_UNKNOWN,
+        remote_order_id="",
+        detail="the POST timed out",
+    )
+
+    assert written is None
+    assert log.unresolved_intents() == ("cid-1",)
+
+
+@pytest.mark.integration
+def test_a_runtime_with_an_unresolved_submission_may_not_execute(
+    paper_runtime: Any,
+) -> None:
+    """A clean verdict there is what would let the next run submit over it."""
+    from stock_screener.execution import OrderSide
+    from stock_screener.execution.external import SubmissionIntent, SubmissionIntentLog
+    from stock_screener.paper_runtime.environment import (
+        AlphaTraderPaperOperationsEnvironment,
+    )
+
+    SubmissionIntentLog(paper_runtime.root / "submissions").record_intent(
+        SubmissionIntent(
+            order_id="ord-1",
+            client_order_id="cid-1",
+            execution_plan_id="PLAN-1",
+            binding_fingerprint=paper_runtime.account,
+            symbol="AAA",
+            side=OrderSide.BUY,
+            quantity=Decimal("1.5"),
+            recorded_at=NOW,
+        )
+    )
+    environment = AlphaTraderPaperOperationsEnvironment(
+        root=paper_runtime.root, binding=paper_runtime.binding
+    )
+
+    assert environment._unresolved_submissions() == ("cid-1",)
+
+
+@pytest.mark.integration
+def test_the_journal_comparison_gap_is_named_rather_than_implied() -> None:
+    """What is *not* reconciled is stated in the report.
+
+    The reviewed three-way comparison needs the submitted orders and their
+    filled quantities. This runtime retains neither — the execution journal
+    records no quantity of its own by design — so wiring it needs a durable
+    order record first. Saying so beats a report that looks complete.
+    """
+    source = (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / "environment.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD" in source

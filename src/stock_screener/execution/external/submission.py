@@ -309,6 +309,25 @@ class SubmissionIntentLog:
         )
         return path
 
+    def unresolved_intents(self) -> tuple[str, ...]:
+        """Client order ids whose fate was never settled.
+
+        An intent is written before the request and a resolution only once the
+        venue's answer settles the question, so an intent with no resolution
+        *is* an unresolved remote state. The log has recorded that since P2.2;
+        nothing read it, which is why the operational reconciliation reported
+        `remote_state_unknown: False` as a literal.
+
+        Returns:
+            The ids, sorted. Empty when every intent was resolved.
+        """
+        if not self.intents.exists():
+            return ()
+        settled = {path.stem for path in self.resolutions.glob("*.json")}
+        return tuple(
+            sorted(path.stem for path in self.intents.glob("*.json") if path.stem not in settled)
+        )
+
     def record_cancellation_intent(
         self,
         remote_order_id: str,

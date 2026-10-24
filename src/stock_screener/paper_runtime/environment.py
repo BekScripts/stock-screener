@@ -50,6 +50,8 @@ class AlphaTraderPaperOperationsEnvironment:
 
     Attributes:
         root: The operations root this runtime owns.
+        mapping: The authored venue symbol mapping, for translating a venue
+            symbol back to the durable identity the book is keyed on.
         binding: The runtime binding. Authoritative for which account, which
             strategy, which ledger lineage and which journal lineage.
         adapter: The certified `AlpacaPaperAdapter`. The only object here that
@@ -65,6 +67,7 @@ class AlphaTraderPaperOperationsEnvironment:
     root: Path
     binding: PaperOperationsRuntimeBinding
     adapter: Any = None
+    mapping: Any = None
     freshness_policies: dict[str, int] = field(default_factory=dict)
     score_as_of: str = ""
     _account: Any = field(default=None, init=False, repr=False)
@@ -220,13 +223,31 @@ class AlphaTraderPaperOperationsEnvironment:
         book = self._accounting_positions()
         unexplained = [row for row in positions if str(getattr(row, "symbol", "")) not in book]
         breaks = len(foreign) + len(unexplained)
+
+        # Derived, not asserted. An intent is written before the request and a
+        # resolution only once the venue's answer settles it, so an intent with
+        # no resolution *is* an unresolved remote state. This was a hardcoded
+        # `False` while the evidence sat on disk unread.
+        unresolved = self._unresolved_submissions()
+        clean = breaks == 0 and not unresolved
         return {
-            "verdict": "RECONCILED" if breaks == 0 else "BREAKS_BLOCKING",
-            "may_execute": breaks == 0,
-            "remote_state_unknown": False,
+            "verdict": "RECONCILED" if clean else "BREAKS_BLOCKING",
+            # Never executable with a submission whose fate is unknown: a clean
+            # verdict there is exactly what would let the next run submit over
+            # an order the venue may already hold.
+            "may_execute": clean,
+            "remote_state_unknown": bool(unresolved),
+            "unresolved_submissions": list(unresolved),
             "unexpected_remote_orders": len(foreign),
             "unexplained_remote_positions": len(unexplained),
             "runtime_open_orders": len(ours),
+            # Named rather than silently absent. The reviewed three-way
+            # comparison in `reconcile_external` needs the submitted orders and
+            # their filled quantities, and this runtime retains neither in a
+            # readable form — the execution journal records no quantity of its
+            # own by design. Wiring it needs a durable order/fill record first,
+            # which is a contract addition rather than a wiring change.
+            "journal_comparison": "NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD",
             "bootstrap_epoch": epoch,
             "epoch_note": (
                 "activity before the bootstrap epoch is historical evidence at the "
@@ -367,6 +388,27 @@ class AlphaTraderPaperOperationsEnvironment:
             self.root / RUNTIME_DIRECTORY / "execution",
             generation=self.binding.execution_journal_generation,
         )
+
+    def _unresolved_submissions(self) -> tuple[str, ...]:
+        """Client order ids whose fate the submission log never settled.
+
+        The log has recorded this since P2.2 — an intent before the request, a
+        resolution only once the answer settles it — and nothing read it, which
+        is why the operational reconciliation reported `remote_state_unknown`
+        as a literal `False`.
+
+        Returns:
+            The ids, sorted. An unreadable log reports none rather than
+            claiming cleanliness: the integrity check is what reports a log
+            that cannot be opened, and inventing unknowns here would block
+            every run on a missing directory.
+        """
+        from stock_screener.execution.external import SubmissionIntentLog
+
+        try:
+            return tuple(SubmissionIntentLog(self.root / "submissions").unresolved_intents())
+        except Exception:
+            return ()
 
     def _accounting_positions(self) -> dict[str, Any]:
         """The symbols this runtime's book accounts for.

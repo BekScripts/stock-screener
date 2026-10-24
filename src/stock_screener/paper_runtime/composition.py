@@ -362,7 +362,9 @@ def compose_operations(
     # declaration.
     venue_binding = _declared_binding(run.binding, mapping, binding=binding, capability=capability)
     adapter = AlpacaPaperAdapter(transport=run.transport, binding=venue_binding, mapping=mapping)
-    environment = AlphaTraderPaperOperationsEnvironment(root=root, binding=binding, adapter=adapter)
+    environment = AlphaTraderPaperOperationsEnvironment(
+        root=root, binding=binding, adapter=adapter, mapping=mapping
+    )
     environment.require_generations()
 
     submit = RuntimeSubmissionAuthority(
