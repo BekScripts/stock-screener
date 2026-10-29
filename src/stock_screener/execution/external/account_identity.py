@@ -46,6 +46,17 @@ __all__ = [
 #: The account-identity contract.
 ACCOUNT_IDENTITY_CONTRACT = "EXTERNAL_BROKER_ACCOUNT_IDENTITY_V1"
 
+#: The characters a sha256 hex digest is made of. Checked explicitly because
+#: length alone is not evidence: `"z" * 64` is sixty-four characters and is not
+#: a digest of anything. A value that is not a digest cannot have come from
+#: `account_fingerprint()`, so admitting one means admitting an account
+#: assertion with no derivation behind it — and `require_matches` would then
+#: compare two placeholders and agree.
+_HEX_DIGITS = frozenset("0123456789abcdef")
+
+#: A sha256 hex digest's length.
+_DIGEST_LENGTH = 64
+
 
 @dataclass(frozen=True)
 class ExternalBrokerAccountIdentity:
@@ -73,15 +84,25 @@ class ExternalBrokerAccountIdentity:
         Raises:
             ExecutionError: `LIVE_TRADING_NOT_AUTHORIZED` for a live
                 environment; `BROKER_ACCOUNT_MISMATCH` if the fingerprint is not
-                a sha256 digest, because a short or blank value would compare
-                equal to things it does not describe.
+                a lowercase sha256 hex digest, because a short, blank or
+                non-hexadecimal value would compare equal to things it does not
+                describe.
         """
         refuse_live(self.environment, context="constructing a broker account identity")
-        if len(self.account_fingerprint_hex) != 64:
+        digest = self.account_fingerprint_hex
+        if len(digest) != _DIGEST_LENGTH:
             raise ExecutionError(
                 Code.BROKER_ACCOUNT_MISMATCH,
-                "the account fingerprint is not a sha256 digest; it was probably "
-                "built from something other than account_fingerprint()",
+                f"the account fingerprint is {len(digest)} characters and a sha256 "
+                f"digest is {_DIGEST_LENGTH}; it was probably built from something "
+                "other than account_fingerprint()",
+            )
+        if not _HEX_DIGITS.issuperset(digest):
+            raise ExecutionError(
+                Code.BROKER_ACCOUNT_MISMATCH,
+                "the account fingerprint is the right length but is not hexadecimal, "
+                "so it is not the output of any digest; an account assertion with no "
+                "derivation behind it is refused rather than compared",
             )
 
     def body(self) -> dict[str, Any]:

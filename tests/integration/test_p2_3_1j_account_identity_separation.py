@@ -570,10 +570,43 @@ def test_a_live_account_identity_cannot_be_constructed() -> None:
 
 @pytest.mark.integration
 def test_a_short_account_fingerprint_is_refused() -> None:
-    with pytest.raises(ExecutionError, match="not a sha256 digest"):
+    with pytest.raises(ExecutionError, match="3 characters and a sha256 digest is 64"):
         ExternalBrokerAccountIdentity(
             provider="ALPACA", environment=BrokerEnvironment.PAPER, account_fingerprint_hex="abc"
         )
+
+
+@pytest.mark.integration
+def test_an_account_fingerprint_of_the_right_length_but_not_hex_is_refused() -> None:
+    """The length check alone admitted an account assertion with no derivation.
+
+    Sixty-four characters is not evidence of a digest. Admitting a value that no
+    hash function can produce means `require_matches` can compare two
+    placeholders and report that the correct account answered.
+    """
+    for impostor in ("z" * 64, "-" * 64, " " * 64, "A" * 64, f"{'a' * 63}!"):
+        with pytest.raises(ExecutionError, match="not hexadecimal"):
+            ExternalBrokerAccountIdentity(
+                provider="ALPACA",
+                environment=BrokerEnvironment.PAPER,
+                account_fingerprint_hex=impostor,
+            )
+
+
+@pytest.mark.integration
+def test_the_real_account_fingerprint_still_constructs() -> None:
+    """Strengthening the check may not invalidate the account already bound.
+
+    `account_fingerprint()` returns a lowercase sha256 hex digest, so the
+    fingerprint this runtime has carried since bootstrap satisfies the stricter
+    rule. If it did not, this is where that would be caught rather than at the
+    next operator action.
+    """
+    digest = account_fingerprint(ACCOUNT_ID)
+
+    assert len(digest) == 64
+    assert set(digest) <= set("0123456789abcdef")
+    assert identity().account_fingerprint_hex == digest
 
 
 @pytest.mark.integration
