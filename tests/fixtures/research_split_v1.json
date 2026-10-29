@@ -1,0 +1,397 @@
+{
+  "blocks": {
+    "DEVELOPMENT": {
+      "count": 24,
+      "first_decision": "2022-01-31",
+      "first_execution": "2022-02-01",
+      "last_decision": "2023-12-29",
+      "last_execution": "2024-01-02",
+      "months": [
+        "2022-01",
+        "2022-02",
+        "2022-03",
+        "2022-04",
+        "2022-05",
+        "2022-06",
+        "2022-07",
+        "2022-08",
+        "2022-09",
+        "2022-10",
+        "2022-11",
+        "2022-12",
+        "2023-01",
+        "2023-02",
+        "2023-03",
+        "2023-04",
+        "2023-05",
+        "2023-06",
+        "2023-07",
+        "2023-08",
+        "2023-09",
+        "2023-10",
+        "2023-11",
+        "2023-12"
+      ]
+    },
+    "HOLDOUT": {
+      "count": 15,
+      "first_decision": "2025-01-31",
+      "first_execution": "2025-02-03",
+      "last_decision": "2026-03-31",
+      "last_execution": "2026-04-01",
+      "months": [
+        "2025-01",
+        "2025-02",
+        "2025-03",
+        "2025-04",
+        "2025-05",
+        "2025-06",
+        "2025-07",
+        "2025-08",
+        "2025-09",
+        "2025-10",
+        "2025-11",
+        "2025-12",
+        "2026-01",
+        "2026-02",
+        "2026-03"
+      ]
+    },
+    "VALIDATION": {
+      "count": 12,
+      "first_decision": "2024-01-31",
+      "first_execution": "2024-02-01",
+      "last_decision": "2024-12-31",
+      "last_execution": "2025-01-02",
+      "months": [
+        "2024-01",
+        "2024-02",
+        "2024-03",
+        "2024-04",
+        "2024-05",
+        "2024-06",
+        "2024-07",
+        "2024-08",
+        "2024-09",
+        "2024-10",
+        "2024-11",
+        "2024-12"
+      ]
+    }
+  },
+  "boundary_reasons": [
+    "holdout ends 2026-03: point-in-time features were captured for both identity classes through that month and no further"
+  ],
+  "decision_dates": [
+    {
+      "decision": "2022-01-31",
+      "execution": "2022-02-01",
+      "month": "2022-01",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-02-28",
+      "execution": "2022-03-01",
+      "month": "2022-02",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-03-31",
+      "execution": "2022-04-01",
+      "month": "2022-03",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-04-29",
+      "execution": "2022-05-02",
+      "month": "2022-04",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-05-31",
+      "execution": "2022-06-01",
+      "month": "2022-05",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-06-30",
+      "execution": "2022-07-01",
+      "month": "2022-06",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-07-29",
+      "execution": "2022-08-01",
+      "month": "2022-07",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-08-31",
+      "execution": "2022-09-01",
+      "month": "2022-08",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-09-30",
+      "execution": "2022-10-03",
+      "month": "2022-09",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-10-31",
+      "execution": "2022-11-01",
+      "month": "2022-10",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-11-30",
+      "execution": "2022-12-01",
+      "month": "2022-11",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2022-12-30",
+      "execution": "2023-01-03",
+      "month": "2022-12",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-01-31",
+      "execution": "2023-02-01",
+      "month": "2023-01",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-02-28",
+      "execution": "2023-03-01",
+      "month": "2023-02",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-03-31",
+      "execution": "2023-04-03",
+      "month": "2023-03",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-04-28",
+      "execution": "2023-05-01",
+      "month": "2023-04",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-05-31",
+      "execution": "2023-06-01",
+      "month": "2023-05",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-06-30",
+      "execution": "2023-07-03",
+      "month": "2023-06",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-07-31",
+      "execution": "2023-08-01",
+      "month": "2023-07",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-08-31",
+      "execution": "2023-09-01",
+      "month": "2023-08",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-09-29",
+      "execution": "2023-10-02",
+      "month": "2023-09",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-10-31",
+      "execution": "2023-11-01",
+      "month": "2023-10",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-11-30",
+      "execution": "2023-12-01",
+      "month": "2023-11",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2023-12-29",
+      "execution": "2024-01-02",
+      "month": "2023-12",
+      "split": "DEVELOPMENT"
+    },
+    {
+      "decision": "2024-01-31",
+      "execution": "2024-02-01",
+      "month": "2024-01",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-02-29",
+      "execution": "2024-03-01",
+      "month": "2024-02",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-03-28",
+      "execution": "2024-04-01",
+      "month": "2024-03",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-04-30",
+      "execution": "2024-05-01",
+      "month": "2024-04",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-05-31",
+      "execution": "2024-06-03",
+      "month": "2024-05",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-06-28",
+      "execution": "2024-07-01",
+      "month": "2024-06",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-07-31",
+      "execution": "2024-08-01",
+      "month": "2024-07",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-08-30",
+      "execution": "2024-09-03",
+      "month": "2024-08",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-09-30",
+      "execution": "2024-10-01",
+      "month": "2024-09",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-10-31",
+      "execution": "2024-11-01",
+      "month": "2024-10",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-11-29",
+      "execution": "2024-12-02",
+      "month": "2024-11",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2024-12-31",
+      "execution": "2025-01-02",
+      "month": "2024-12",
+      "split": "VALIDATION"
+    },
+    {
+      "decision": "2025-01-31",
+      "execution": "2025-02-03",
+      "month": "2025-01",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-02-28",
+      "execution": "2025-03-03",
+      "month": "2025-02",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-03-31",
+      "execution": "2025-04-01",
+      "month": "2025-03",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-04-30",
+      "execution": "2025-05-01",
+      "month": "2025-04",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-05-30",
+      "execution": "2025-06-02",
+      "month": "2025-05",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-06-30",
+      "execution": "2025-07-01",
+      "month": "2025-06",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-07-31",
+      "execution": "2025-08-01",
+      "month": "2025-07",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-08-29",
+      "execution": "2025-09-02",
+      "month": "2025-08",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-09-30",
+      "execution": "2025-10-01",
+      "month": "2025-09",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-10-31",
+      "execution": "2025-11-03",
+      "month": "2025-10",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-11-28",
+      "execution": "2025-12-01",
+      "month": "2025-11",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2025-12-31",
+      "execution": "2026-01-02",
+      "month": "2025-12",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2026-01-30",
+      "execution": "2026-02-02",
+      "month": "2026-01",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2026-02-27",
+      "execution": "2026-03-02",
+      "month": "2026-02",
+      "split": "HOLDOUT"
+    },
+    {
+      "decision": "2026-03-31",
+      "execution": "2026-04-01",
+      "month": "2026-03",
+      "split": "HOLDOUT"
+    }
+  ],
+  "execution_rule": "CLOSE_SIGNAL_NEXT_SESSION_OPEN",
+  "overlap": "NONE",
+  "signal_timing": "close of the last benchmark session of the month",
+  "version": "RESEARCH_SPLIT_V1"
+}

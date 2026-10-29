@@ -11,6 +11,8 @@ it or records it.
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,11 +37,67 @@ from stock_screener.quarterly_experiment import run as run_module
 from stock_screener.signal_review.binding import file_sha256
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
+
+#: R1.0's frozen split and the authoritative session calendar, committed under
+#: `tests/fixtures/` rather than read out of `.evidence/` and `stage9k.db`.
+#: Both of those are gitignored, so these tests failed on a clean checkout for
+#: the one reason that proves nothing about the experiment.
+#:
+#: The split file is a byte-for-byte copy of the frozen artefact. The calendar
+#: is the session list whose sha256 R1.9 sealed, so `session_source()` can
+#: rebuild a `benchmark_prices` table that derives the identical 17 quarter
+#: ends the research database derives.
+FROZEN_SPLIT = REPO / "tests" / "fixtures" / "research_split_v1.json"
+SESSION_FIXTURE = REPO / "tests" / "fixtures" / "r1_authoritative_sessions.json"
+MANIFEST_SCHEMA = REPO / "tests" / "fixtures" / "backtest_run_manifest_schema.json"
+
+
+def frozen_split() -> dict[str, Any]:
+    """Read R1.0's frozen development/validation/holdout split.
+
+    Returns:
+        The split document, as frozen.
+    """
+    parsed: dict[str, Any] = json.loads(FROZEN_SPLIT.read_text(encoding="utf-8"))
+    return parsed
+
+
+def monthly_blocks() -> dict[str, str]:
+    """Map each frozen monthly decision date to the block it belongs to.
+
+    Returns:
+        `{decision ISO date: block}`, which is what `quarterly_calendar` reads.
+    """
+    return {
+        str(entry["decision"]): str(entry["split"]) for entry in frozen_split()["decision_dates"]
+    }
+
+
+@contextmanager
+def session_source() -> Iterator[sqlite3.Connection]:
+    """Open a throwaway database holding the authoritative session calendar.
+
+    `quarterly_calendar` reads one column of one table, so a fixture database
+    carrying exactly that reproduces the real calendar without shipping a
+    research database. In memory, so nothing is written anywhere.
+
+    Yields:
+        A connection whose `benchmark_prices` holds every authoritative
+        session, in order.
+    """
+    sessions = json.loads(SESSION_FIXTURE.read_text(encoding="utf-8"))["sessions"]
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE benchmark_prices (date TEXT PRIMARY KEY)")
+        db.executemany(
+            "INSERT INTO benchmark_prices (date) VALUES (?)", [(day,) for day in sessions]
+        )
+        yield db
+
 
 FROZEN_CRITERIA = (
     "the quarterly cross-section's mean D10-D1 at the 60-session horizon is not positive over "
@@ -228,20 +286,10 @@ class TestTheQuarterlyCalendar:
         assert quarter_of(date(2024, 12, 31)) == (2024, 4)
 
     def test_every_live_quarter_end_is_one_of_the_frozen_monthly_decisions(self) -> None:
-        split = json.loads(
-            (REPO / ".evidence" / "research" / "r1_0" / "research_split_v1.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        monthly = {str(entry["decision"]) for entry in split["decision_dates"]}
-        import sqlite3
-        from contextlib import closing
+        monthly = set(monthly_blocks())
 
-        with closing(sqlite3.connect(f"file:{REPO / 'stage9k.db'}?mode=ro", uri=True)) as db:
-            calendar = calendar_module.quarterly_calendar(
-                db,
-                {str(e["decision"]): str(e["split"]) for e in split["decision_dates"]},
-            )
+        with session_source() as db:
+            calendar = calendar_module.quarterly_calendar(db, monthly_blocks())
 
         assert calendar
         assert all(entry.decision.isoformat() in monthly for entry in calendar)
@@ -249,19 +297,8 @@ class TestTheQuarterlyCalendar:
         assert [entry.quarter for entry in calendar] == sorted(entry.quarter for entry in calendar)
 
     def test_the_calendar_covers_every_block(self) -> None:
-        split = json.loads(
-            (REPO / ".evidence" / "research" / "r1_0" / "research_split_v1.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        import sqlite3
-        from contextlib import closing
-
-        with closing(sqlite3.connect(f"file:{REPO / 'stage9k.db'}?mode=ro", uri=True)) as db:
-            calendar = calendar_module.quarterly_calendar(
-                db,
-                {str(e["decision"]): str(e["split"]) for e in split["decision_dates"]},
-            )
+        with session_source() as db:
+            calendar = calendar_module.quarterly_calendar(db, monthly_blocks())
 
         counts = calendar_module.quarters_by_block(calendar)
         assert set(counts) == {"DEVELOPMENT", "VALIDATION", "HOLDOUT"}
@@ -675,11 +712,7 @@ def frozen_r1_0(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, str]]:
 
     contract = tmp_path / "contract"
     contract.mkdir()
-    schema = json.loads(
-        (
-            REPO / ".evidence" / "contracts" / "backtest_v1" / "backtest_run_manifest_schema.json"
-        ).read_text(encoding="utf-8")
-    )
+    schema = json.loads(MANIFEST_SCHEMA.read_text(encoding="utf-8"))
     _write(contract / "backtest_run_manifest_schema.json", schema)
     return (
         r1_0,

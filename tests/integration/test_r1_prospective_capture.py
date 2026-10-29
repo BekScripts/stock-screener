@@ -75,8 +75,59 @@ INSTANT = session_close(SESSION)
 #: Tests run from a temporary working directory, so the frozen databases are
 #: addressed from the repository root rather than relatively.
 REPO_ROOT = Path(__file__).resolve().parents[2]
-RESEARCH_DB = REPO_ROOT / "stage9k.db"
-OPERATIONAL_DB = REPO_ROOT / "compounder_radar.db"
+#: The authoritative session calendar, committed rather than read out of a
+#: developer's `stage9k.db`. The database is gitignored, so every test that
+#: opened it failed in CI with "unable to open database file" — for the one
+#: reason that proves nothing about the code.
+#:
+#: The fixture is not a convenience copy. `authoritative_sessions()` re-derives
+#: its sha256 on every call and compares it to the frozen
+#: `AUTHORITATIVE_CALENDAR`, so a corrupted or stale fixture fails loudly
+#: instead of certifying a calendar nobody approved — which is a stronger
+#: guarantee than reading a mutable local database provided.
+SESSION_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "r1_authoritative_sessions.json"
+
+#: How many sessions the thinner source held, as the operational database did.
+#: A contiguous tail of the authoritative calendar reproduces the hazard the
+#: binding exists for: self-consistent, agreeing with its own replay, and
+#: certifying far less than the authoritative source.
+THINNER_SOURCE_SESSIONS = 282
+
+
+def authoritative_sessions() -> list[date]:
+    """Read the authoritative session calendar from its committed fixture.
+
+    Returns:
+        Every session date, in order.
+
+    Raises:
+        AssertionError: If the fixture no longer hashes to the `sessions_sha256`
+            frozen in `AUTHORITATIVE_CALENDAR`. A fixture that drifted from the
+            calendar it claims to carry must fail here rather than quietly
+            certify a different calendar downstream.
+    """
+    payload = json.loads(SESSION_FIXTURE.read_text(encoding="utf-8"))
+    sessions = [date.fromisoformat(day) for day in payload["sessions"]]
+
+    digest = session_digest(sessions)
+    assert digest == AUTHORITATIVE_CALENDAR["sessions_sha256"], (
+        f"{SESSION_FIXTURE.name} no longer reproduces the frozen calendar: "
+        f"hashed {digest}, expected {AUTHORITATIVE_CALENDAR['sessions_sha256']}"
+    )
+    assert len(sessions) == AUTHORITATIVE_CALENDAR["session_count"]
+    return sessions
+
+
+def thinner_sessions() -> list[date]:
+    """A self-consistent session source that certifies far less than it should.
+
+    Returns:
+        The trailing `THINNER_SOURCE_SESSIONS` sessions of the authoritative
+        calendar — real sessions, contiguous, and so internally consistent that
+        replaying them agrees with itself. That is exactly why substituting it
+        has to be caught by the binding rather than by a replay check.
+    """
+    return authoritative_sessions()[-THINNER_SOURCE_SESSIONS:]
 
 
 # --------------------------------------------------------------------------- #
@@ -328,13 +379,9 @@ def test_the_old_readiness_module_no_longer_calls_a_derived_input_ready() -> Non
 
 @pytest.mark.integration
 def test_the_authoritative_session_source_binds() -> None:
-    with closing(sqlite3.connect(f"file:{RESEARCH_DB}?mode=ro", uri=True)) as db:
-        sessions = [
-            date.fromisoformat(str(row[0]))
-            for row in db.execute("SELECT date FROM benchmark_prices ORDER BY date")
-        ]
+    sessions = authoritative_sessions()
 
-    binding = bind_calendar(sessions, source=str(RESEARCH_DB))
+    binding = bind_calendar(sessions, source=str(SESSION_FIXTURE))
 
     assert binding.authoritative
     assert binding.session_count == AUTHORITATIVE_CALENDAR["session_count"]
@@ -344,25 +391,17 @@ def test_the_authoritative_session_source_binds() -> None:
 
 @pytest.mark.integration
 def test_substituting_the_thinner_session_source_is_a_binding_mismatch() -> None:
-    with closing(sqlite3.connect(f"file:{OPERATIONAL_DB}?mode=ro", uri=True)) as db:
-        sessions = [
-            date.fromisoformat(str(row[0]))
-            for row in db.execute("SELECT date FROM benchmark_prices ORDER BY date")
-        ]
+    sessions = thinner_sessions()
 
     with pytest.raises(CalendarBindingError, match="CALENDAR_BINDING_MISMATCH"):
-        bind_calendar(sessions, source=str(OPERATIONAL_DB))
+        bind_calendar(sessions, source="a thinner session source")
 
 
 @pytest.mark.integration
 def test_the_thinner_source_would_otherwise_have_agreed() -> None:
     from stock_screener.prospective_runner import verify_against_history
 
-    with closing(sqlite3.connect(f"file:{OPERATIONAL_DB}?mode=ro", uri=True)) as db:
-        sessions = [
-            date.fromisoformat(str(row[0]))
-            for row in db.execute("SELECT date FROM benchmark_prices ORDER BY date")
-        ]
+    sessions = thinner_sessions()
 
     # This is the hazard the binding exists for: the calendar reproduces the
     # thinner source perfectly and reports agreement, certifying far less.
@@ -1396,13 +1435,8 @@ def _waiting_state(path: Path) -> None:
 
 
 def _calendar() -> Any:
-    """The real, authoritative calendar binding."""
-    with closing(sqlite3.connect(f"file:{RESEARCH_DB}?mode=ro", uri=True)) as db:
-        sessions = [
-            date.fromisoformat(str(row[0]))
-            for row in db.execute("SELECT date FROM benchmark_prices ORDER BY date")
-        ]
-    return bind_calendar(sessions, source=str(RESEARCH_DB))
+    """The authoritative calendar binding, from the committed fixture."""
+    return bind_calendar(authoritative_sessions(), source=str(SESSION_FIXTURE))
 
 
 def _capture(
@@ -2128,7 +2162,14 @@ def test_the_continuation_decision_uses_only_prospective_incumbents(tmp_path: Pa
     # A September packet does not exist in the real stream and never will; this
     # only proves the reader takes incumbents from the stream's own packets.
     assert prior_incumbents(tmp_path, before_session="2027-03-31") == [("COMPANY", 5)]
-    assert not (Path(".evidence/prospective/h2_v1") / "decision_2026-09-30.json").exists()
+    # Anchored at the repository root, not relatively: `tests/conftest.py` moves
+    # every test to a temporary working directory, so a relative probe here
+    # looked at an empty directory and passed without checking anything. From
+    # the root it holds on a clean checkout (no stream at all) and on an
+    # operator machine (a stream that never gained a September packet).
+    assert not (
+        REPO_ROOT / ".evidence" / "prospective" / "h2_v1" / "decision_2026-09-30.json"
+    ).exists()
 
 
 # --------------------------------------------------------------------------- #

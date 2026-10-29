@@ -19,7 +19,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -100,6 +100,24 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
+
+#: The frozen backtest manifest schema, committed under `tests/fixtures/` as a
+#: byte-for-byte copy of `.evidence/contracts/backtest_v1/`. The evidence tree
+#: is gitignored, so four manifest tests failed on a clean checkout before the
+#: schema was theirs to read.
+MANIFEST_SCHEMA = REPO / "tests" / "fixtures" / "backtest_run_manifest_schema.json"
+
+
+def manifest_schema() -> dict[str, Any]:
+    """Read the frozen backtest run manifest schema.
+
+    Returns:
+        The schema document, as frozen.
+    """
+    parsed: dict[str, Any] = json.loads(MANIFEST_SCHEMA.read_text(encoding="utf-8"))
+    return parsed
+
+
 BENCHMARK = "SPY"
 SIGNAL_VERSION = "MARKET_SIGNALS_V1"
 
@@ -1510,28 +1528,12 @@ class TestRunManifests:
         return manifest
 
     def test_a_complete_manifest_validates(self) -> None:
-        schema = json.loads(
-            (
-                REPO
-                / ".evidence"
-                / "contracts"
-                / "backtest_v1"
-                / "backtest_run_manifest_schema.json"
-            ).read_text(encoding="utf-8")
-        )
+        schema = manifest_schema()
 
         assert validate_manifest(self._manifest(), schema) == []
 
     def test_a_manifest_missing_a_required_field_is_rejected(self) -> None:
-        schema = json.loads(
-            (
-                REPO
-                / ".evidence"
-                / "contracts"
-                / "backtest_v1"
-                / "backtest_run_manifest_schema.json"
-            ).read_text(encoding="utf-8")
-        )
+        schema = manifest_schema()
         manifest = self._manifest()
         del manifest["selection_criterion"]
 
@@ -1540,30 +1542,14 @@ class TestRunManifests:
         assert problems == ["missing required field selection_criterion"]
 
     def test_a_manifest_naming_another_dataset_is_rejected(self) -> None:
-        schema = json.loads(
-            (
-                REPO
-                / ".evidence"
-                / "contracts"
-                / "backtest_v1"
-                / "backtest_run_manifest_schema.json"
-            ).read_text(encoding="utf-8")
-        )
+        schema = manifest_schema()
 
         problems = validate_manifest(self._manifest(dataset_id="OTHER"), schema)
 
         assert any("dataset_id" in problem for problem in problems)
 
     def test_a_manifest_with_another_execution_rule_is_rejected(self) -> None:
-        schema = json.loads(
-            (
-                REPO
-                / ".evidence"
-                / "contracts"
-                / "backtest_v1"
-                / "backtest_run_manifest_schema.json"
-            ).read_text(encoding="utf-8")
-        )
+        schema = manifest_schema()
 
         problems = validate_manifest(self._manifest(execution_rule="SAME_CLOSE"), schema)
 
