@@ -1998,39 +1998,10 @@ def test_the_v2_paper_risk_policy_is_unchanged() -> None:
     assert paper_risk_policy_v2().engine_version == "PORTFOLIO_RISK_ENGINE_V1_3"
 
 
-@pytest.mark.integration
-def test_the_real_runtime_root_is_still_bound_to_v1() -> None:
-    """§66. Nothing in this phase touched the repository's own runtime."""
-    real = REPO_ROOT / ".operations"
-    assert (real / "runtime" / "binding.json").exists(), (
-        "this checkout has no real runtime root, so the assertion that this "
-        "phase left it alone cannot be made at all"
-    )
-    body = json.loads((real / "runtime" / "binding.json").read_text(encoding="utf-8"))
-
-    assert body["version"] == "PAPER_OPERATIONS_RUNTIME_BINDING_V1"
-    assert body["strategy_version"] == STRATEGY_VERSION
-    assert not (real / "runtime" / "bindings").exists()
-    for name in (
-        "risk_policy.json",
-        "symbol_mapping.json",
-        DEPLOYMENT_UNIVERSE_FILENAME,
-        DEPLOYMENT_CAPABILITY_FILENAME,
-    ):
-        assert not (real / "runtime" / name).exists(), name
-
-
-@pytest.mark.integration
-def test_no_v3_soak_was_created() -> None:
-    """§69."""
-    real = REPO_ROOT / ".operations"
-
-    assert real.exists()
-    assert not (real / "soak" / "v3").exists()
-    assert sorted(path.name for path in (real / "soak").iterdir()) == [
-        "activation.json",
-        "drills",
-        "protocol.json",
-        "state.json",
-        "v2",
-    ]
+# The assertions about the repository's own `.operations` root moved out of this
+# suite. They were true and unportable: a clean checkout has no operator
+# runtime, so in CI they failed for the one reason that proves nothing. The
+# software property they stood for — a deployment phase cannot reach a runtime
+# root it was not given — is proven portably in
+# `tests/integration/test_p2_runtime_isolation.py`, and the machine-specific
+# survey is `scripts/verify_operator_runtime.py`.

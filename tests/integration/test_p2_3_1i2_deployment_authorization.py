@@ -633,32 +633,6 @@ def test_three_authorities_must_agree_on_the_universe() -> None:
 
 
 @pytest.mark.integration
-def test_the_real_runtime_root_was_not_written_to() -> None:
-    """§16."""
-    real = REPO_ROOT / ".operations"
-
-    assert (real / "runtime" / "binding.json").exists()
-    assert (
-        json.loads((real / "runtime" / "binding.json").read_text(encoding="utf-8"))["version"]
-        == "PAPER_OPERATIONS_RUNTIME_BINDING_V1"
-    )
-    assert not (real / "runtime" / "bindings").exists()
-    for name in (
-        "risk_policy.json",
-        "symbol_mapping.json",
-        "deployment_universe.json",
-        "deployment_capability.json",
-        STRATEGY_AUTHORIZATION_FILENAME,
-    ):
-        assert not (real / "runtime" / name).exists(), name
-
-
-@pytest.mark.integration
-def test_no_v3_soak_exists() -> None:
-    assert not (REPO_ROOT / ".operations" / "soak" / "v3").exists()
-
-
-@pytest.mark.integration
 def test_the_preserved_contracts_are_unchanged() -> None:
     """§18."""
     from stock_screener.paper_runtime import paper_risk_policy_v2
@@ -697,3 +671,12 @@ def test_the_strategy_and_universe_artefacts_are_unchanged() -> None:
         mapping["mapping_fingerprint"]
         == "4ae99e6120446bb1e58990c6b9c4b34cdf7956a224f48b8070513c8440ecbec3"
     )
+
+
+# The assertions about the repository's own `.operations` root moved out of this
+# suite. They were true and unportable: a clean checkout has no operator
+# runtime, so in CI they failed for the one reason that proves nothing. The
+# software property they stood for — a deployment phase cannot reach a runtime
+# root it was not given — is proven portably in
+# `tests/integration/test_p2_runtime_isolation.py`, and the machine-specific
+# survey is `scripts/verify_operator_runtime.py`.

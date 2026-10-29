@@ -1325,26 +1325,10 @@ def test_the_preserved_contracts_are_unchanged() -> None:
     )
 
 
-@pytest.mark.integration
-def test_the_real_runtime_root_was_not_written_to() -> None:
-    """§38."""
-    real = REPO_ROOT / ".operations"
-    body = json.loads((real / "runtime" / "binding.json").read_text(encoding="utf-8"))
-
-    assert body["version"] == "PAPER_OPERATIONS_RUNTIME_BINDING_V1"
-    assert not (real / "runtime" / "bindings").exists()
-    for name in (
-        "risk_policy.json",
-        "symbol_mapping.json",
-        "deployment_universe.json",
-        DEPLOYMENT_CAPABILITY_FILENAME,
-        "strategy_authorization.json",
-        ACCOUNT_IDENTITY_FILENAME,
-    ):
-        assert not (real / "runtime" / name).exists(), name
-
-
-@pytest.mark.integration
-def test_no_soak_was_created_or_armed() -> None:
-    """§39."""
-    assert not (REPO_ROOT / ".operations" / "soak" / "v3").exists()
+# The assertions about the repository's own `.operations` root moved out of this
+# suite. They were true and unportable: a clean checkout has no operator
+# runtime, so in CI they failed for the one reason that proves nothing. The
+# software property they stood for — a deployment phase cannot reach a runtime
+# root it was not given — is proven portably in
+# `tests/integration/test_p2_runtime_isolation.py`, and the machine-specific
+# survey is `scripts/verify_operator_runtime.py`.
