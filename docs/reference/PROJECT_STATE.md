@@ -36,7 +36,75 @@ appears without the run or the test that produced it.
 
 ## Current phase
 
-**P2.3.1K — the nine review findings, fixed — is the current checkpoint**, on
+**P2.3.1L — the branch made verifiable from a clean checkout — is the current
+checkpoint**, on `feat/p2-execution-engine`. No trading capability was added, no
+boundary moved, and the real runtime is still bound to V1, still not armed,
+still `KILLED / CONTROL_STATE_UNVERIFIABLE`, and still holds no operator
+deployment artefacts.
+
+Phases P2.3.1G through P2.3.1K were each verified on the machine that wrote
+them. Run from a fresh clone they were not: **35 tests failed and 8 errored for
+reasons that said nothing about the code.** Three causes, all the same shape — a
+test asserting against something only this laptop has.
+
+| Cause | Tests | Resolution |
+| --- | --- | --- |
+| Asserted on the repository's own `.operations` runtime | 6 | the software property moved to a portable proof; the machine-specific part moved out of the suite |
+| Read `.evidence/` artefacts, which are gitignored | 6 | the three artefacts are committed under `tests/fixtures/` |
+| Opened `stage9k.db`, which is gitignored | 2 + 25 | a fixture database is built from a committed session calendar |
+
+**The `.operations` tests were true and unportable, which is not the same as
+wrong.** Six asserted that a deployment phase had not touched the operator's
+real runtime: still bound to V1, no soak created, no artefact written. On a
+clean checkout there is no operator runtime, so each failed by absence. Deleting
+them would have discarded a real guarantee; keeping them would have made CI pass
+only on one laptop.
+
+They are split by what they are actually about.
+`tests/integration/test_p2_runtime_isolation.py` proves the software property
+portably: it bootstraps a **bystander** runtime through production
+`bootstrap_paper_book`, runs the full deployment phase against a *different*
+root, and compares the bystander byte for byte — which is a stronger statement
+than the original, because it drives the composition rather than observing that
+nothing happened to be written. `scripts/verify_operator_runtime.py` holds the
+machine-specific half: a read-only survey of a real root, deliberately **not**
+in `make check`, because a gate that passes only on one person's laptop is not a
+gate.
+
+**A committed fixture is not a weaker input than a local database here.**
+`tests/fixtures/r1_authoritative_sessions.json` carries the 1,531 sessions
+R1.9 sealed, and `authoritative_sessions()` re-derives their sha256 on every
+call and compares it to the frozen `AUTHORITATIVE_CALENDAR`. A stale or edited
+fixture therefore fails loudly — changing one session date fails five tests —
+whereas `stage9k.db` is mutable and was checked against nothing. The quarterly
+calendar built from the fixture was confirmed identical to the one the research
+database derives: 17 quarter ends, same blocks.
+
+The thinner-source hazard survives the move intact. R1.9's binding exists
+because a thinner session source is *self-consistent* — it agrees with its own
+replay while certifying far less — so substituting it has to be caught by the
+binding and not by a replay check. The replacement derives that source as a
+contiguous 282-session tail of the authoritative calendar, which still agrees
+with `verify_against_history` and is still refused by `bind_calendar`.
+
+**Three assertions were passing without checking anything**, found while fixing
+the rest. `tests/conftest.py` moves every test to a temporary working
+directory, so a relative `Path(".evidence/...")` probe looked at an empty
+directory and passed. Anchored at the repository root the same probe holds on a
+clean checkout *and* on an operator machine, where it would catch a fabricated
+September packet.
+
+**One finding of the previous phase was under-stated and is now closed.**
+`ExternalBrokerAccountIdentity` validated its fingerprint by length alone, so
+`"z" * 64` constructed — an account assertion with no derivation behind it, and
+`require_matches` would compare two such placeholders and report that the
+correct account answered. The check now requires a lowercase sha256 hex digest.
+The recorded production fingerprint `a894a8da…` satisfies it, verified against
+the real binding, so nothing historical is invalidated.
+
+**P2.3.1K remains in force below**, unchanged.
+
+**P2.3.1K — the nine review findings, fixed**, on
 `feat/p2-execution-engine`. The real runtime is still bound to V1, still not
 armed, still `KILLED / CONTROL_STATE_UNVERIFIABLE`, and still holds no operator
 deployment artefacts.
@@ -4742,6 +4810,23 @@ care — nothing has a foreign key *to* it, so dropping it cascades to nothing.
 
 ## Known limitations
 
+**The suite cannot prove anything about the operator's real runtime
+(P2.3.1L).** It proves that a deployment phase *cannot reach a runtime root it
+was not given* — portably, by driving the production composition against a
+bystander root. It does not and now cannot assert that
+`/Users/.../python-template/.operations` is still bound to V1, because a clean
+checkout has no such directory and a test that fails by absence proves nothing.
+
+This is accepted rather than fixed, and the trade is deliberate: a gate that
+passes only on one machine is not a gate. The machine-specific proof moved to
+`scripts/verify_operator_runtime.py`, which is read-only, takes `--root`, and is
+**deliberately excluded from `make check`**. Run it before and after any
+operator action and compare; it reports the active binding, the supersession
+chain, which deployment artefacts exist, and a digest of every file.
+
+The residual risk is that nobody runs it. That is a procedural gap, not a
+software one, and naming it here is the mitigation.
+
 **`max_positions: NO CAP` is unrepresentable (P2.3.1F).** The owner approved it
 and `PORTFOLIO_RISK_ENGINE_V1_2` has no expression for it: the field is a plain
 `int` validated `>= 1`, while every other cap in the same dataclass uses `None`
@@ -7168,12 +7253,29 @@ under **80%**. It is what CI runs; run it rather than the individual tools.
 
 ## Next phase
 
-Two tracks are pending, on different clocks.
+**The next action is the provider mapping refresh, and it is blocked on an owner
+decision rather than on work.** P2.3.1H2 stopped twice at the mapping gate: the
+reconstructed map digests to `7254c49c…` against the reviewed `4ae99e61…`,
+because `CCO` is no longer returned by Alpaca. The phase's own rule is that
+nothing is written when the mapping has drifted, and nothing was. Issuing a new
+mapping from changed provider state is an authorization, not a fix.
 
-**On the execution track, the transport now exists and three adapter defects
-block certification.** P2.2C delivered `AlpacaPaperHttpTransport` and the
-read-only preflight command; what remains is a defect-fix phase, then
-certification.
+Nothing below this paragraph is an instruction to start. **No phase after
+P2.3.1L is to be begun without being asked**, and in particular: the mapping
+refresh, the next PAPER deployment revision, a re-arm, and the V3 soak are each
+gated on an explicit owner decision.
+
+The sections that follow are **accumulated history, read newest-first**. Several
+describe a state later superseded — the P2.2C paragraph below is the clearest
+case, naming three adapter defects that P2.2's certification closed. They are
+kept because the order in which things were learned is itself the record, not
+because any of them states the current position. The current position is the
+`Current phase` section at the top of this page.
+
+**Superseded (P2.2C, kept for the sequence): the transport now exists and three
+adapter defects block certification.** P2.2C delivered
+`AlpacaPaperHttpTransport` and the read-only preflight command; what remained
+then was a defect-fix phase, then certification — both since done.
 
 **P2.2 is complete and certified.** The transport exists, the four certification
 defects are closed, the read-only preflight passes, and one authorised order has
@@ -7645,11 +7747,13 @@ Not a backlog. These exclusions are deliberate.
 
 | | |
 | --- | --- |
-| Commit | The R1.10 commit containing this checkpoint, `research: certify and arm H2 prospective V2 window`, which the V2 activation and arm bind to; parent `92cc56f` (R1.9, `feat: build prospective shadow data plane`), then `85a63c6` (R1.7, `research: activate H2 prospective shadow runner`, which the prospective activation record binds to), then `e730e93` (R1.6), `d825a3b` (R1.5), `f7332d0` (R1.4), `1c4fa88` (R1.3), `db96f18` (R1.2), `27a5cb7` (R1.1), `196690d` (R1.0) and `06357c5` (B2.18, tagged `pit-research-dataset-v2`). The authoritative plan's meta and authorization record name `repo_commit` `daa1d36`; the corrected package records `2a7d3b8`, the superseded package `ebfbc1c`, the superseded plan `afe6a10`, the index `1b407b6`. |
-| Branch | `feat/r1-backtest-harness`, branched from `feat/phase-b2-storage-abstraction` at `06357c5` |
+| Commit | `feat/p2-execution-engine` head: the P2.3.1L commits that made the branch verifiable from a clean checkout, on `12ec8e9` (P2.3.1K, `docs: record the review findings and what they cost`), then `2a5f2cd`, `50195e8`, `0cc6102`, `d235dbc`, `ef8e1e2`, `5aafb70` (the nine review fixes), `8fa38da` (P2.3.1J), `52db0fd` (P2.3.1I2), `00f9fce` (P2.3.1I) and `d05b3d0` (P2.3.1G). |
+| Prior research checkpoint | The R1.10 commit, `research: certify and arm H2 prospective V2 window`, which the V2 activation and arm bind to; parent `92cc56f` (R1.9, `feat: build prospective shadow data plane`), then `85a63c6` (R1.7, `research: activate H2 prospective shadow runner`, which the prospective activation record binds to), then `e730e93` (R1.6), `d825a3b` (R1.5), `f7332d0` (R1.4), `1c4fa88` (R1.3), `db96f18` (R1.2), `27a5cb7` (R1.1), `196690d` (R1.0) and `06357c5` (B2.18, tagged `pit-research-dataset-v2`). The authoritative plan's meta and authorization record name `repo_commit` `daa1d36`; the corrected package records `2a7d3b8`, the superseded package `ebfbc1c`, the superseded plan `afe6a10`, the index `1b407b6`. |
+| Branch | `feat/p2-execution-engine`, merged with `main` and pending review as PR #17. The research work above was done on `feat/r1-backtest-harness`, branched from `feat/phase-b2-storage-abstraction` at `06357c5`. |
 | Migration head | `0031` — the research-universe layer (9K.7). Nothing since 9K.11 added one. |
 | Score version | `COMPOUNDER_V1_2` (unchanged by anything in Phase 8, 9A, 9B or 9C) |
 | Feature version | `MARKET_FEATURES_V1` |
 | Signal version | `MARKET_SIGNALS_V1` |
-| Primary database | untouched by 8A–8J, 9A–9L.5, B2 and R1.0–R1.10; all work ran against staging copies |
-| Checkpoint date | 2026-09-25 |
+| Primary database | untouched by 8A–8J, 9A–9L.5, B2, R1.0–R1.10 and all of P1 and P2; all work ran against staging copies or temporary databases |
+| Real paper runtime | bound to V1, not armed, `KILLED / CONTROL_STATE_UNVERIFIABLE`, no operator deployment artefacts, 0 broker mutations |
+| Checkpoint date | 2026-10-27 |

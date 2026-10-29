@@ -23,11 +23,33 @@
 > end, leaving it waiting with zero observations and the criteria sealed. No
 > broker, paper or live authorisation exists at any level, and the runner is
 > structurally incapable of submitting an order.
-> Portfolio construction, paper
-> trading, supervised live and constrained autonomous execution follow it in
-> that order and none of them is started. Everything below remains
-> aspiration, not commitment; nothing in it overrides *Things explicitly not
-> to change* in PROJECT_STATE.
+>
+> **Status (2026-10-27).** Two of the four stages that status line listed as
+> unstarted have since been built, and the order it gave them in held.
+> **Portfolio construction is complete** (P1.1–P1.4): covariance-safe risk
+> authority, capital authority across several strategies, exact per-strategy
+> basis and a ledger that knows its own length. **Paper trading exists as
+> machinery and has not been turned on** (P2.0–P2.3.1L): a real Alpaca paper
+> transport, a control plane that is almost entirely refusal, a canary that has
+> put exactly one authorised order through the full chain to a real venue and
+> back, and a deployment-revision contract. The real runtime is bound to V1,
+> **not armed**, `KILLED / CONTROL_STATE_UNVERIFIABLE`, holds no operator
+> deployment artefacts, and has made **zero** broker mutations. The first V1
+> soak is halted at 0 of 20 permanently, and V3 is defined but unarmed.
+>
+> **Supervised live and constrained autonomous execution remain unstarted and
+> unauthorised**, and no runtime flag, environment variable or configuration
+> value can unlock live trading — it is absent, not disabled.
+>
+> On the research track, R1.8 **missed** the first eligible prospective decision
+> (2026-09-30) because no source plane existed to capture it. That date is lost
+> permanently and is recorded rather than backfilled. R1.9 built the plane and
+> R1.10 certified and armed protocol V2, now `ARMED_WAITING_FOR_DECISION` for
+> 2026-12-31, with zero valid observations and one missed opportunity on the
+> record.
+>
+> Everything below remains aspiration, not commitment; nothing in it overrides
+> *Things explicitly not to change* in PROJECT_STATE.
 
 Where I think we're ultimately going
 

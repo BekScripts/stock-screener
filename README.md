@@ -7,8 +7,33 @@ Compounder Radar answers one question:
 > Which stocks deserve deeper research because they show strong or improving
 > growth, reasonable financial quality, and enough liquidity to be investable?
 
-It is not a trading system and it does not predict prices. It reduces thousands
-of listings to a small group, and explains what it saw.
+The screener does not predict prices. It reduces thousands of listings to a
+small group, and explains what it saw.
+
+## What this repository holds, and what is switched off
+
+**Compounder Radar — the screener, the research layer and the dashboard — is
+complete and is what the rest of this README documents.**
+
+The repository also contains two later bodies of work that are *not* part of the
+screener and are *not* running:
+
+- **Strategy research** (`R1`): a leakage-safe backtest harness, frozen
+  baselines, and one prospective shadow protocol that is armed and waiting for a
+  decision date. It submits nothing; it is structurally incapable of placing an
+  order.
+- **Portfolio construction and paper execution** (`P1`, `P2`): risk and capital
+  authority, an accounting ledger, and a paper-trading control plane against
+  Alpaca's paper venue. The machinery exists and **is not turned on.** The real
+  runtime is not armed, is in `KILLED / CONTROL_STATE_UNVERIFIABLE`, and has
+  made zero broker mutations beyond a single authorised canary order.
+
+**Live trading is absent, not disabled.** There is no live endpoint, no
+`USE_LIVE` flag, no `--live` option and no fallback path: a live environment is
+refused at construction. No configuration value can unlock it.
+
+`docs/reference/PROJECT_STATE.md` is the authoritative record of what is
+current, frozen, and explicitly not to be changed. Read it before working here.
 
 ## Scope — what exists today
 
