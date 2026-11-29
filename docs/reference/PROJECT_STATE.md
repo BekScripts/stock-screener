@@ -91,36 +91,35 @@ detail in [known limitations](state/known-limitations.md) and
 
 ## What was checked on 2026-11-29
 
-On a fresh clone of `feat/p2-execution-engine` at `b717210`, with no local data:
+`make check` on a fresh clone of `feat/p2-execution-engine` at `b717210`, plus
+this page's docs reset and the staleness fix, with no local data:
 
 | Check | Result |
 | --- | --- |
-| `uv sync --all-packages --all-groups` | Installs |
-| `uv run ruff check .` and `ruff format --check .` | Pass |
-| `uv run mypy` (strict, 539 files) | Passes |
-| `uv run mkdocs build --strict` | Passes |
-| `uv run pytest` | **Fails**: 6,933 passed, 32 failed, 86 skipped |
+| `ruff check .` and `ruff format --check .` | Pass |
+| `mypy` (strict, 539 files) | Passes |
+| `mkdocs build --strict` | Passes |
+| `pytest` with coverage | **Fails**: 6,965 passed, 2 failed, 86 skipped; coverage 84% against an 80% floor |
 
-So `make check`, the gate this project requires before every push, does not
-currently pass. P2.3.1L fixed the 43 failures that came from files only one
-machine has. The 32 left have three causes:
+So `make check` still does not pass, and the frontend gate (`make check-web`)
+was not run. GitHub CI (Python 3.12 and 3.13, PR #22) fails only the first of
+the two failures below. Both depend on the machine, not the code:
 
-- **30 depend on today's date.** `domain/eligibility.py` measures stale
-  fundamentals against the wall clock when no date is passed, and the scan that
-  scoring runs on (`scanning/scanner.py`) passes none. Quarterly fundamentals go
-  stale after 151 days; the fixtures end on 2026-06-30, so they crossed that
-  line on 2026-11-28 and the scoring, enrichment, ranking and research-CLI tests
-  began failing without any code change. Scoring any past date has the same
-  defect.
-- **1 depends on free disk space.**
+- **Free disk space.**
   `test_sec_evidence_sweep::test_an_unreconciled_corpus_stops_the_chunk`
   expects a reconciliation error and gets the 100 GiB free-space refusal first.
-- **1 depends on the botocore version.**
+  Fails locally and on CI.
+- **The S3 client options.**
   `test_storage_b2::test_the_client_is_bound_to_the_endpoint_region_and_signing`
-  compares the S3 options exactly, and botocore 1.43.94 adds
-  `payload_signing_enabled`.
+  compares the S3 options exactly and finds an extra `payload_signing_enabled`.
+  Fails in the clean cloud environment used here and passes on CI; the cause is
+  not yet diagnosed.
 
-The frontend gate (`make check-web`) was not run.
+Fixed on 2026-11-29: 30 tests had started failing on 2026-11-28 because the
+scan that scoring runs on judged stale fundamentals against the wall clock
+rather than the score date. Quarterly fundamentals go stale after 151 days and
+the test fixtures end on 2026-06-30. Scoring any past date had the same defect.
+P2.3.1L had already fixed the 43 failures caused by files only one machine has.
 
 ## Rules that hold until the owner changes them
 

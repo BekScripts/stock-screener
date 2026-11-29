@@ -102,7 +102,7 @@ FIXTURE = {
 
 
 @pytest.fixture
-def cli_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def cli_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scoring_clock: date) -> Path:
     """Point the CLI at a temporary database and the scoring fixture."""
     fixture_path = tmp_path / "universe.json"
     fixture_path.write_text(json.dumps(FIXTURE), encoding="utf-8")
