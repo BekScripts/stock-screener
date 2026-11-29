@@ -92,33 +92,36 @@ detail in [known limitations](state/known-limitations.md) and
 ## What was checked on 2026-11-29
 
 `make check` on a fresh clone of `feat/p2-execution-engine` at `b717210`, plus
-this page's docs reset and the staleness fix, with no local data:
+the fixes below, with no local data:
 
 | Check | Result |
 | --- | --- |
 | `ruff check .` and `ruff format --check .` | Pass |
 | `mypy` (strict, 539 files) | Passes |
 | `mkdocs build --strict` | Passes |
-| `pytest` with coverage | **Fails**: 6,965 passed, 2 failed, 86 skipped; coverage 84% against an 80% floor |
+| `pytest` with coverage | **Passes**: 6,970 passed, 0 failed, 86 skipped; coverage 84% against an 80% floor |
 
-So `make check` still does not pass, and the frontend gate (`make check-web`)
-was not run. GitHub CI (Python 3.12 and 3.13, PR #22) fails only the first of
-the two failures below. Both depend on the machine, not the code:
+**`make check` passes on a clean checkout.** The frontend gate
+(`make check-web`) was not run.
 
-- **Free disk space.**
-  `test_sec_evidence_sweep::test_an_unreconciled_corpus_stops_the_chunk`
-  expects a reconciliation error and gets the 100 GiB free-space refusal first.
-  Fails locally and on CI.
-- **The S3 client options.**
-  `test_storage_b2::test_the_client_is_bound_to_the_endpoint_region_and_signing`
-  compares the S3 options exactly and finds an extra `payload_signing_enabled`.
-  Fails in the clean cloud environment used here and passes on CI; the cause is
-  not yet diagnosed.
+**Most of the skipped tests are the research results.** 80 of the 86 check the
+frozen R1.2–R1.6 backtest records and databases, which are not in the
+repository, so they run only on the machine that holds them. CI does not verify
+the backtest numbers on this page. The other six are the two live tests (they
+need `--live-paper` or `--live-b2`) and four superseded or operator-blocked
+paper tests.
 
-Fixed on 2026-11-29: 30 tests had started failing on 2026-11-28 because the
-scan that scoring runs on judged stale fundamentals against the wall clock
-rather than the score date. Quarterly fundamentals go stale after 151 days and
-the test fixtures end on 2026-06-30. Scoring any past date had the same defect.
+Fixed on 2026-11-29, each with a test that fails without the fix:
+
+- **Staleness was judged against the wall clock** (30 tests). The scan that
+  scoring runs on passed no date, so a past date's ranking depended on when it
+  was computed, and the fixtures went stale on their own on 2026-11-28.
+- **The B2 client read the shared AWS config** (1 test). An `~/.aws/config` on
+  the machine merged settings into how evidence is written to B2, and an
+  `AWS_PROFILE` naming an absent profile stopped the client being built at all.
+- **A sweep test depended on free disk space** (1 test). It now waives the
+  100 GiB reserve, which has its own test, so it checks only reconciliation.
+
 P2.3.1L had already fixed the 43 failures caused by files only one machine has.
 
 ## Rules that hold until the owner changes them
