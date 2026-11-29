@@ -52,6 +52,7 @@ nav:
   - Reference:
       - reference/index.md
       - Project state: reference/PROJECT_STATE.md
+      - Roadmap: reference/roadmap.md
       - Phase log: reference/state/phase-log.md
       - Frozen decisions: reference/state/frozen-decisions.md
       - Known limitations: reference/state/known-limitations.md
@@ -59,6 +60,7 @@ nav:
       - Regression requirements: reference/state/regression-requirements.md
       - Things explicitly not to change: reference/state/do-not-change.md
       - System reference: reference/state/system-reference.md
+      - Original vision (September 2026): reference/archive/original-vision.md
       - Configuration: reference/configuration.md
       - Commands: reference/commands.md
       - Metrics: reference/metrics.md

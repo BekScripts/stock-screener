@@ -73,6 +73,13 @@ in `.agents/skills/` and a row in this table, then run `make sync-skills`.
 
 ## Project
 
+This repository holds two layers. **Compounder Radar**, described below, is the
+screener and is complete. **AlphaTrader** is the automated trading system being
+built on its score — research, strategy, risk, accounting, execution and paper
+operations under `src/stock_screener/` — and is paper-only and unfinished. Its
+status is in `docs/reference/PROJECT_STATE.md` and its plan in
+`docs/reference/roadmap.md`.
+
 **Compounder Radar** scans U.S. equities and produces a short list worth
 researching. A filter set is defined as data, evaluated against a universe of
 securities, and the matches are returned for export or further analysis.

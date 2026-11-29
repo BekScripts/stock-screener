@@ -3,13 +3,16 @@ type: explanation
 title: Overview
 ---
 
-# stock-screener — Compounder Radar
+# stock-screener — Compounder Radar and AlphaTrader
 
-> Scans U.S. equities and produces a short list worth researching.
+> A stock screener, and an automated trading system being built on top of it.
 
-**Phase 1 is complete**: universe and data ingestion, the derived-metric engine,
-eligibility filtering, a CLI with CSV export, and a minimal API. There is
-deliberately no Compounder Score yet — that is Phase 2.
+**Compounder Radar**, the screener, is complete: ingestion, the metric engine,
+CompounderScore, rankings, cited AI research and a dashboard. **AlphaTrader**,
+the trading system, is paper-only and has not yet completed an unattended cycle.
+
+Start with [Project state](reference/PROJECT_STATE.md) for what works today and
+the [Roadmap](reference/roadmap.md) for what comes next.
 
 ## Getting started
 
