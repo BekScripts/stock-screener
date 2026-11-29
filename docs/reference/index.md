@@ -13,7 +13,14 @@ If you find yourself writing "you should" or "it's usually best to" on a
 reference page, that sentence belongs in
 [explanation](../explanation/index.md) or a [how-to](../how-to/index.md).
 
-- [Project state](PROJECT_STATE.md) — the current checkpoint: phase, frozen decisions, schema, limits
+- [Project state](PROJECT_STATE.md) — one page: what works, what does not, and what blocks the next milestone
+- [Phase log](state/phase-log.md) — the phase-by-phase narrative through 2026-10-28
+- [Frozen decisions](state/frozen-decisions.md) — decisions made and why
+- [Known limitations](state/known-limitations.md) — limits found and accepted
+- [Completed experiments](state/experiments.md) — every run and measurement, with digests
+- [Regression requirements](state/regression-requirements.md) — the tests that pin each guarantee
+- [Things explicitly not to change](state/do-not-change.md) — deliberate exclusions, including every live-trading refusal
+- [System reference](state/system-reference.md) — architecture, score versions, data contracts, migrations
 - [Configuration](configuration.md) — every setting the app reads
 - [Storage layout](storage-layout.md) — artifact contract, local control plane and B2.4 failure semantics
 - [A3 planning inputs](a3-planning-inputs.md) — the planner's input contract, the dated rules behind it, the frozen V2 package, the forensic review, the corrected package and the authoritative Plan A3 V2
