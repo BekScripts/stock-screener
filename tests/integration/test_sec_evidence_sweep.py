@@ -135,8 +135,11 @@ class TestPreflightRefusesUnsafeStarts:
         entry = store(root, 320193)
         (root.path / (entry.path or "")).write_bytes(b"tampered")
 
+        # The free-space reserve is checked first and has its own test above.
+        # Waived here so the outcome turns on reconciliation alone, not on how
+        # much disk the machine running the suite happens to have.
         with pytest.raises(SweepError, match="does not reconcile"):
-            preflight(root)
+            preflight(root, min_free_bytes=0)
 
     def test_a_sound_corpus_passes(self, root: EvidenceRoot) -> None:
         store(root, 320193)
