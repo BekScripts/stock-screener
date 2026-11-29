@@ -52,13 +52,16 @@ message, which for a signature failure can echo the request that failed.
 from __future__ import annotations
 
 import hashlib
+import os
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 from urllib.parse import urlsplit
 
 import boto3
+import botocore.session
 import structlog
 from botocore.config import Config
+from botocore.configprovider import ConstantProvider
 from botocore.exceptions import BotoCoreError, ClientError
 
 from stock_screener.sec_evidence.backend import (
@@ -182,7 +185,8 @@ def build_b2_client(config: B2Configuration) -> S3Client:
         config: Validated B2 settings.
 
     Returns:
-        A client bound to the endpoint. Never reads `~/.aws` or `AWS_*`.
+        A client bound to the endpoint. Never reads the shared `~/.aws` files
+        or `AWS_PROFILE`, and takes no credential or region from `AWS_*`.
 
     Raises:
         StorageUnavailableError: If the endpoint's hostname is not one a
@@ -199,6 +203,7 @@ def build_b2_client(config: B2Configuration) -> S3Client:
         )
         raise StorageUnavailableError(message)
     session = boto3.session.Session(
+        botocore_session=_isolated_botocore_session(),
         aws_access_key_id=config.key_id.get_secret_value(),
         aws_secret_access_key=config.application_key.get_secret_value(),
         region_name=region,
@@ -217,6 +222,29 @@ def build_b2_client(config: B2Configuration) -> S3Client:
             user_agent_extra="compounder-radar-sec-evidence",
         ),
     )
+
+
+def _isolated_botocore_session() -> botocore.session.Session:
+    """A botocore session that cannot see the shared AWS files or profile.
+
+    Explicit client arguments override the shared files, but only for the
+    settings they name. Anything else in `~/.aws/config` — an `s3` block, a
+    retry or checksum setting — is merged into the client, and `AWS_PROFILE`
+    selects which profile's settings those are. A developer's AWS setup would
+    then change how evidence is written to B2, on that machine only.
+
+    So both files resolve to the null device and the profile to none, which
+    leaves the explicit configuration as the only source for those settings.
+    """
+    session = botocore.session.Session()
+    store = session.get_component("config_store")
+    for name, value in (
+        ("config_file", os.devnull),
+        ("credentials_file", os.devnull),
+        ("profile", None),
+    ):
+        store.set_config_provider(name, ConstantProvider(value))
+    return session
 
 
 class B2EvidenceStorage:

@@ -24,6 +24,7 @@ import io
 import logging
 from typing import TYPE_CHECKING, Any
 
+import botocore.session
 import pytest
 from botocore.exceptions import (
     ClientError,
@@ -754,7 +755,10 @@ class TestTheRealClientIsBuiltExplicitly:
 
         build_b2_client(CONFIG)
 
-        assert seen["session"] == {
+        session_kwargs = seen["session"]
+        assert isinstance(session_kwargs, dict)
+        assert isinstance(session_kwargs.pop("botocore_session"), botocore.session.Session)
+        assert session_kwargs == {
             "aws_access_key_id": KEY_ID,
             "aws_secret_access_key": APPLICATION_KEY,
             "region_name": "us-west-004",
