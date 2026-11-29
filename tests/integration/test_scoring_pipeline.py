@@ -505,6 +505,29 @@ def test_a_stale_company_keeps_its_score_and_leaves_the_ranking(session: Session
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("days_after_last_quarter", "expected"),
+    [(30, "CURRENT"), (400, "STALE")],
+)
+def test_staleness_is_judged_against_the_score_date_not_the_clock(
+    session: Session, days_after_last_quarter: int, expected: str
+) -> None:
+    # One stored history, scored on two dates. Its newest quarter ends on
+    # TODAY, so it is current a month later and stale over a year later — on
+    # any wall clock. Judged against the clock instead, the first case turns
+    # stale once the fixture is 151 days old.
+    _store(session, "XYZ")
+    _store_benchmark(session)
+
+    score_market(session, SETTINGS, score_date=TODAY + timedelta(days=days_after_last_quarter))
+    session.flush()
+
+    detail = latest_score(session, "XYZ")
+    assert detail is not None
+    assert detail.freshness == expected
+
+
+@pytest.mark.integration
 def test_every_current_ranking_view_excludes_a_stale_score(session: Session) -> None:
     # One filter in one place, four views. A view that built its own query would
     # be the one that quietly readmitted them.
