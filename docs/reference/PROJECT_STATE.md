@@ -102,15 +102,18 @@ this page's docs reset and the staleness fix, with no local data:
 | `pytest` with coverage | **Fails**: 6,965 passed, 2 failed, 86 skipped; coverage 84% against an 80% floor |
 
 So `make check` still does not pass, and the frontend gate (`make check-web`)
-was not run. The two failures depend on the machine, not the code:
+was not run. GitHub CI (Python 3.12 and 3.13, PR #22) fails only the first of
+the two failures below. Both depend on the machine, not the code:
 
 - **Free disk space.**
   `test_sec_evidence_sweep::test_an_unreconciled_corpus_stops_the_chunk`
   expects a reconciliation error and gets the 100 GiB free-space refusal first.
-- **The botocore version.**
+  Fails locally and on CI.
+- **The S3 client options.**
   `test_storage_b2::test_the_client_is_bound_to_the_endpoint_region_and_signing`
-  compares the S3 options exactly, and the locked botocore 1.43.94 adds
-  `payload_signing_enabled`.
+  compares the S3 options exactly and finds an extra `payload_signing_enabled`.
+  Fails in the clean cloud environment used here and passes on CI; the cause is
+  not yet diagnosed.
 
 Fixed on 2026-11-29: 30 tests had started failing on 2026-11-28 because the
 scan that scoring runs on judged stale fundamentals against the wall clock
