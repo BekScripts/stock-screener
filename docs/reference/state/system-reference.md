@@ -1,0 +1,281 @@
+---
+type: reference
+title: System reference
+---
+
+# System reference
+
+> Moved verbatim from `PROJECT_STATE.md` on 2026-11-29, when that page was
+> cut down to a one-page status. Nothing below was edited apart from
+> relative link paths. The current status is in
+> [Project state](../PROJECT_STATE.md).
+
+## Architecture
+
+### Two deployables, one repository
+
+A deliberate exception to the one-deployable rule. They live together because the
+dashboard's types mirror these endpoints and a response-shape change must land on
+both sides in the same commit. **Do not move the frontend to another repository.**
+
+| Deployable | Is | Owns |
+| --- | --- | --- |
+| `src/stock_screener/` | Python backend, CLI, read-only API | all data, every calculation, every score |
+| `frontend/` | the dashboard, Next.js | rendering what the API returns |
+
+A third deployable needs an ADR first and probably its own repository.
+
+### Packages
+
+| Package | Import | Holds | I/O |
+| --- | --- | --- | --- |
+| `packages/domain` | `domain` | models, metric engine, eligibility, CompounderScore, curves, sectors, statements, cadence, survivorship | none |
+| `packages/data-access` | `data_access` | SQLAlchemy models, repositories, session | database |
+| `packages/api-clients` | `api_clients` | Alpaca, EDGAR, FMP, research providers, external search, FX | HTTP |
+| `packages/research` | `research` | Phase 3 contract, prompt, validation | none |
+| `packages/deep-research` | `deep_research` | Phase 6 contract, brief, evidence, provenance, prompt, validation | none |
+
+Placement rule: one caller → a module in `src/stock_screener/`; two or more
+callers → a package. Never create one speculatively.
+
+### Application modules
+
+```
+src/stock_screener/
+  cli.py            every command; the only entry point a job may spawn
+  api.py            the read-only API plus the job endpoints
+  config.py         the typed settings — the only reader of the environment
+  dashboard.py      read models for the dashboard endpoints
+  providers.py      provider wiring and composition
+  fx.py             rate resolution and storage
+  jobs.py           JOB_KINDS, spawn, track
+  logging.py        structlog setup
+  scanning/         ingestion, scanner, report
+  scoring/          engine, enrichment, rankings, report
+  research/         candidates, brief, runner, report, store
+  deep_research/    preparation, collection, sources, brief, runner, report
+  pit/              point-in-time capture, metrics, actions, returns, delistings
+  signals/          market-signal derivation from the feature record
+  backtest/         readiness harness, score reconstruction, historical securities
+```
+
+### Frontend routes
+
+`/` · `/stocks/[ticker]` · `/watchlist` · `/jobs` · `/research` ·
+`/research/[ticker]`
+
+## Score definitions
+
+### Versions
+
+| Version | State | What it is |
+| --- | --- | --- |
+| `COMPOUNDER_V1` | history only | the original rules |
+| `COMPOUNDER_V1_1` | history only | V1 plus three guards; no weight or curve changed |
+| `COMPOUNDER_V1_2` | **current** | V1.1's formulas exactly, plus one ranking-admission policy |
+
+`CURRENT_SCORE_VERSION = COMPOUNDER_V1_2`, in
+`packages/domain/src/domain/scores.py`.
+
+**V1.1's guards:** redistribution capped at a 1.15 uplift; acceleration credit
+withheld from a rebound against a flat three-year trend; revenue growth plus
+acceleration capped where growth does not persist.
+
+**V1.2's policy:** a score built on `STALE` fundamentals is excluded from current
+rankings. Every formula, curve, weight, threshold and penalty is V1.1's. It
+needed a version because it changes what a ranking *is*, not because a number
+moved.
+
+### Components
+
+| Component | Points |
+| --- | --- |
+| Growth | 35 |
+| Financial Quality | 25 |
+| Valuation | 25 |
+| Market Confirmation | 15 |
+
+Risk penalties are applied after; full rules in
+[CompounderScore](../compounder-score.md).
+
+### Scoring status
+
+`SCORED` · `INSUFFICIENT_DATA` · `UNSUPPORTED_SECTOR` · `NOT_ELIGIBLE` · `ERROR`.
+`final_score` is a number only for `SCORED`.
+
+### Freshness
+
+`CURRENT` · `STALE`. Recorded on the snapshot, never derived by the reader,
+because the bound scales with reporting cadence. `domain.is_rank_eligible` is the
+single place the question is answered. Rows written before migration `0020` read
+as `CURRENT`.
+
+| | Stale score |
+| --- | --- |
+| Numerical score | kept |
+| Stock detail page | shown, with a notice |
+| Research and Deep Research | available |
+| Historical snapshots | untouched |
+| Current rankings — all four views | excluded |
+
+### Ranking views
+
+`rankings` (top) · `hidden-gems` · `wrong-price` · `improving`. All four are
+current views and all four exclude stale scores.
+
+## Data contracts
+
+### Domain enums
+
+| Enum | Members |
+| --- | --- |
+| `ScoringStatus` | `SCORED`, `INSUFFICIENT_DATA`, `UNSUPPORTED_SECTOR`, `NOT_ELIGIBLE`, `ERROR` |
+| `Freshness` | `CURRENT`, `STALE` |
+| `ExclusionReason` | `PRICE_BELOW_MINIMUM`, `MARKET_CAP_BELOW_MINIMUM`, `LOW_LIQUIDITY`, `INACTIVE`, `UNSUPPORTED_SECURITY_TYPE`, `UNSUPPORTED_CURRENCY`, `MISSING_REQUIRED_DATA` |
+| `PeriodCadence` | `QUARTERLY`, `SEMIANNUAL`, `ANNUAL`, `UNKNOWN` |
+| `StatementProfile` | `GENERAL`, `FINANCIAL_INSTITUTION` |
+| `MarketCapSource` | provenance of a market cap; `CALCULATED` is withheld from 20-F/40-F filers |
+| `VolumeBasis` | which tape a liquidity figure came from |
+
+Anything a package exports lives in its `__all__`. Reaching into a submodule from
+outside is a bug.
+
+### Eligibility thresholds
+
+`min_price` 2.0 · `min_market_cap` 100,000,000 · `min_avg_dollar_volume`
+1,000,000 · `min_trading_days` 20. Defaults mirror `.env.example`; the
+application builds `EligibilityThresholds` from `Settings`.
+
+### Prompt versions
+
+`research.CURRENT_PROMPT_VERSION = RESEARCH_PROMPT_V2` ·
+`deep_research.CURRENT_DEEP_PROMPT_VERSION = DEEP_RESEARCH_PROMPT_V2`. A prompt
+version change invalidates the deep-research cache.
+
+### API surface
+
+Read-only unless marked.
+
+```
+GET    /health
+GET    /api/companies
+GET    /api/companies/search
+GET    /api/companies/{ticker}/score
+GET    /api/scan
+GET    /api/rankings
+GET    /api/rankings/hidden-gems
+GET    /api/rankings/wrong-price
+GET    /api/rankings/improving
+GET    /api/rankings/{view}/export
+GET    /api/stocks/{ticker}
+GET    /api/stocks/{ticker}/research
+GET    /api/deep-research/{ticker}
+GET    /api/deep-research/{ticker}/history
+GET    /api/deep-research/reports/{report_id}
+GET    /api/watchlist
+POST   /api/watchlist/{ticker}          write
+DELETE /api/watchlist/{ticker}          write
+GET    /api/jobs/kinds
+POST   /api/jobs                        write, spawns a process
+GET    /api/jobs
+GET    /api/jobs/{job_id}
+```
+
+### Job kinds
+
+`daily` · `scan` · `score` · `enrich` (spends money) · plus the research kinds.
+The map in `src/stock_screener/jobs.py` is the entire allowlist.
+
+### CLI
+
+`update-universe` · `update-market` · `update-eligibility-volume` ·
+`update-benchmark` · `update-fundamentals` · `scan` · `run-scan` · `score` ·
+`enrich` · `rankings` · `hidden-gems` · `wrong-price` · `improving` · `explain` ·
+`run-daily`, plus the `research` group (`candidates`, `brief`, `update-filings`,
+`update-filing-text`, `run`), the `deep-research` group (`prepare`, `run`)
+and the `evidence` group (`status`, `sample`, `harvest`, `harvest-manifest`,
+`sweep`, `migration-plan`, `generation-plan`, `b2-canary --confirm`,
+`rebuild-canary --live`, `rebuild-baseline --live`).
+
+## Database migrations
+
+Head is **`0030`**. One revision per schema change; the chain is linear.
+
+| Rev | Adds |
+| --- | --- |
+| `0001` | initial schema — `companies`, `financial_snapshots`, `price_history` |
+| `0002` | `reporting_currency` |
+| `0003` | consolidated average daily share volume |
+| `0004` | `score_snapshots` — one score per company per day per version |
+| `0005` | `benchmark_prices` |
+| `0006` | point-in-time share counts and market-cap provenance |
+| `0007` | gross-profit basis — which concept produced the figure |
+| `0008` | `research_reports` |
+| `0009` | `filings` |
+| `0010` | `filing_excerpts` |
+| `0011` | `watchlist` |
+| `0012` | `jobs` |
+| `0013` | `deep_research_reports` |
+| `0014` | external collection reuse |
+| `0015` | score coverage — market run or single company |
+| `0016` | `score_snapshots.exclusion_reasons` |
+| `0017` | `fx_rates`; splits reporting currency from quote currency |
+| `0018` | `period_start` and `cadence`; existing rows backfilled `QUARTERLY` |
+| `0019` | `statement_profile`, `consolidated_avg_volume`, `volume_source` |
+| `0020` | score freshness; NULL reads as `CURRENT` |
+| `0028` | `universe_membership` — effective-dated membership verdicts against both identity kinds, with the confidence behind each. Additive; no existing table touched |
+| `0029` | `pit_feature_snapshots` and `pit_signal_snapshots` gain dual identity |
+| `0030` | `listing_source_files`, `listing_observations` — free monthly venue evidence |
+| `0027` | `security_identifiers`, `ftd_source_files`, `ftd_identity_observations` — the identity layer. Relaxes `historical_securities.cik` to nullable and opens `forward_returns` to a second identity with a check constraint and two partial unique indexes. Rebuilds two tables; see the safety note below |
+| `0026` | `historical_securities` and its `historical_observations`, `historical_prices`, `historical_corporate_actions` children — delisted names keyed by CIK, separate from `companies`. Additive, no `batch_alter_table` |
+| `0025` | `delistings` — the securities that left the market, keyed by ticker because they have no company row |
+| `0024` | `forward_returns` — what a security did at 1/5/20/60/120 sessions from an observation date |
+| `0023` | `filing_acceptance` — when the SEC accepted each filing, so availability is judged by instant rather than by date |
+| `0022` | `pit_signal_snapshots` — the derived market-state layer, append-only and versioned |
+| `0021` | the point-in-time layer — `pit_capture_runs`, `pit_score_snapshots`, `pit_feature_snapshots`, `fundamental_observations`, `universe_events`, `corporate_actions` |
+
+### Tables
+
+`companies` · `financial_snapshots` · `price_history` · `benchmark_prices` ·
+`fx_rates` · `score_snapshots` · `filings` · `filing_excerpts` ·
+`research_reports` · `deep_research_reports` · `watchlist` · `jobs`
+
+Phase 8B's append-only layer, beside them: `pit_capture_runs` ·
+`pit_score_snapshots` · `pit_feature_snapshots` · `fundamental_observations` ·
+`universe_events` · `corporate_actions`
+
+Phase 8C adds one more: `pit_signal_snapshots`.
+
+Phase 8I adds the historical-security layer, separate from every table above:
+`historical_securities` · `historical_observations` · `historical_prices` ·
+`historical_corporate_actions`.
+
+Phase 9A adds the identity layer over it: `security_identifiers` (dated CUSIP,
+ticker and venue intervals against a stable `security_id`) and the evidence they
+are built from — `ftd_identity_observations` and `ftd_source_files`.
+
+### The migration safety rule
+
+**Never verify a migration against `compounder_radar.db`.** Use a temporary
+database or a throwaway copy.
+
+A migration is not only DDL: `batch_alter_table` rebuilds a table on SQLite, and
+dropping `companies` under enforced foreign keys cascades through every child
+declaring `ON DELETE CASCADE` — price history, fundamentals, scores, filings,
+excerpts, both research tables and the watchlist. Migration `0017` did exactly
+that and deleted about 1.6 million rows from the primary database. That is why
+`tests/integration/test_migrations.py::test_migrating_a_populated_database_preserves_its_rows`
+exists.
+
+**`0027` rebuilds two tables, and one of them is a parent.** Making
+`historical_securities.cik` nullable needs a SQLite table rebuild, and that table
+has three children declaring `ON DELETE CASCADE`. The revision disables foreign-key
+enforcement for the rebuild — which SQLite's own documentation prescribes — and the
+subtlety that makes it dangerous is that `PRAGMA foreign_keys` is **silently
+ignored inside a transaction**, which Alembic normally has open. The naive version
+appears to work, does nothing, and cascades. `_disable_foreign_keys` commits at the
+driver level first and then *verifies* the pragma took effect, raising rather than
+proceeding if it did not: a migration that cannot make itself safe must fail loudly.
+`tests/integration/test_migrations.py::test_the_identity_migration_preserves_a_populated_historical_security`
+is the proof on the real upgrade path. The `forward_returns` rebuild needs no such
+care — nothing has a foreign key *to* it, so dropping it cascades to nothing.

@@ -1,0 +1,470 @@
+---
+type: reference
+title: Regression requirements
+---
+
+# Regression requirements
+
+> Moved verbatim from `PROJECT_STATE.md` on 2026-11-29, when that page was
+> cut down to a one-page status. Nothing below was edited apart from
+> relative link paths. The current status is in
+> [Project state](../PROJECT_STATE.md).
+
+**P2.3.1F adds `tests/integration/test_p2_3_1f_risk_authority_and_rebind.py`** —
+50 cases. `test_the_construction_mode_preserves_and_never_expands` is the one
+the mode choice rests on: it measures both modes on an under-invested request
+and shows the rejected one scaling each name up.
+`test_an_omitted_max_positions_would_have_inherited_the_example` demonstrates
+why the unrepresentable field is refused rather than defaulted, and
+`test_the_drawdown_ladder_reduces_exposure_as_approved` drives the real
+`derive_effective_policy` at five drawdowns and asserts the owner's exact
+exposures.
+
+On the rebind it pins: every lineage preserved with the ledger byte-identical and
+exactly one `OPENING_BALANCE`; the superseded binding unchanged and still
+readable; the active binding deterministically the successor; an append-only
+chain whose records name their predecessors; a tampered chain failing closed
+without reverting to the predecessor; a truncation detected by the anchor; a
+parametrised refusal for **each** field in `IMMUTABLE_ACROSS_REBIND`; a failed
+precondition blocking; a rebind arming nothing; and — AST-parsed rather than
+grepped, because the module's own docstring promises it — that the rebind
+references no `OpeningBalanceEvent`, no bootstrap and no account read.
+
+`test_a_rebound_runtime_accepts_a_fractional_quantity` and
+`test_a_whole_share_mapping_still_refuses_a_fractional_quantity` run through the
+real `compose_operations`: the first shows the P2.3.1D refusal gone with the
+quantity unchanged, the second shows it still standing where the mapping
+contains a whole-share instrument.
+
+**P2.3.1E adds `tests/integration/test_p2_3_1e_deployment_authority.py`** — 43
+cases. `test_every_risk_policy_field_is_inventoried` compares the inventory
+against `dataclasses.fields(RiskPolicy)` so a field cannot be left out of the
+approval surface by being forgotten; `test_no_numeric_limit_is_invented` asserts
+every concentration, liquidity, volatility and drawdown field carries
+`OWNER_APPROVAL_REQUIRED` rather than a plausible number; and
+`test_a_proposed_value_for_an_owner_field_is_never_used_unsupplied` proves a
+structural proposal cannot be consumed without the owner supplying it.
+
+On the mapping side it pins: two identities sharing a symbol both refused;
+an ambiguous identity having no venue symbol at all; fractionability taken from
+the provider and `None` never read as true; inactive and untradable assets not
+routable; a symbol the venue answered differently refused; coverage never
+overstated; a whole-share asset routable but never reshaped; and the fingerprint
+moving when the symbol, provider asset id, tradable, fractionable or status
+changes while being independent of input order.
+
+The rebind analysis is tested mechanically rather than asserted:
+`test_the_runtime_binding_binds_neither_artefact`,
+`test_the_generations_are_capability_independent` (which reads the generation
+formula out of `bootstrap.py`) and
+`test_the_capability_lives_inside_the_recorded_account_fingerprint`.
+
+**P2.3.1D adds `tests/integration/test_p2_3_1d_run_due_submission.py`** — 38
+cases, all driving `compose_operations`, the factory `run-due` calls. The
+scripted network is an `httpx.MockTransport` placed *under* the real transport
+rather than a `FakeTransport` replacing it, because the host lock, the headers
+and the audit are three of the things under test and a stand-in would bypass all
+three.
+
+Its load-bearing tests are
+`test_the_mutation_capable_path_actually_reaches_both_components` — which drives
+a run and counts mutations observed *at* the submission authority and *at* the
+request-audit writer, rather than inferring either from the other — and
+`test_the_production_run_writes_request_audit_records`, the regression that
+closes the R3B finding by loading the durable store after a production run.
+`test_a_production_audited_paper_mutation_derives_a_clean_live_count` feeds that
+store to the R3B derivation and asserts `OBSERVED_ZERO` where the same gate
+previously derived `EVIDENCE_MISSING`.
+
+The file also pins: composition without authorisation (the authority exists and
+a killed runtime still submits nothing); observe-only completing with zero
+mutations; an unarmed runtime refusing before any network request; execution
+consuming the persisted decision with `CompounderMonthlyStrategy.decide` never
+called; risk remaining final over what is sent; risk permitting nothing making
+zero mutation *attempts*; one slot run twice sending one sequence; a kill before
+the first order and between two orders; an audit write failure preventing the
+mutation with nothing recorded as submitted; an ambiguous dispatch resolved by
+asking the venue rather than resending; the audit rooted at the operations root
+and naming the run, the account fingerprint and the client order id; a live
+origin refused at the composition boundary with zero calls; no credential and no
+account number in any audit record; the certified execution journal populated
+and verifying; the reconciliation persisted; and the readiness self-check
+reporting which operator artefact is owed.
+
+`test_the_observability_and_evidence_contracts_are_unchanged` pins both
+fingerprints: this phase made an existing source appear in production and must
+not change how anything is measured.
+
+**P2.4R3B adds `tests/integration/test_p2_4r3b_gate_derivation.py`** — 86 cases.
+Its decisive tests are a pair per zero-tolerance gate: write the records a
+breach leaves behind and prove the derivation finds it, then delete a required
+source and prove the gate reports missing evidence instead of zero. All sixteen
+session-scoped zero-tolerance gates have both, and
+`test_every_zero_tolerance_session_gate_has_a_breach_fixture` fails if a new one
+is added with no way to create its condition.
+
+`test_no_safety_derivation_defaults_a_missing_value_to_zero` walks the package's
+AST — not its text, because these modules *describe* the defect in prose — and
+fails on any `getattr(…, 0)`, `getattr(…, False)` or `.get(…, 0)` in a module
+that evaluates a safety value. It caught two surviving helpers in `gates.py`
+during this phase.
+
+**Every earlier soak test now builds real records.** The `soak` fixture in
+`tests/conftest.py` writes journal entries, a request audit, reconciliation
+reports, decision records and a verified execution journal through the
+production stores, derives the evidence, and records V3 observations. The
+fixtures it replaces held a synthetic observation with eighteen integer fields
+and proved a breach by setting one to 1 — which proved the comparison operator
+worked and nothing about whether a breach could ever be observed.
+
+**P2.4I adds `tests/integration/test_p2_4i_safety_sensors.py`** — 47 test
+functions, 57 cases with parametrisation. Its
+load-bearing test is
+`test_every_emitted_event_has_a_real_production_emitter`: it drives the real
+coordinator, environment, strategy, risk engine, planner, certified adapter and
+accounting book over a fake transport, and asserts that every event the
+observability contract classifies `EMITTED` appears in the journal. It appends
+no event itself and matches no strings. **This is the guard four earlier phases
+lacked** — V2 declared 22 gates with no evaluators, P2.4R2 found evaluators
+reading fields no record carried, P2.4R3 found six event types with no emitters,
+and each was discovered only when something downstream tried to use it.
+
+The same file also pins: the order-submission chain and its provider identity;
+the plan's binding to the frozen decision it executed; one gate consultation
+recorded per order; a kill before the first order submitting nothing; a kill
+between two orders stopping at exactly one POST with two recorded gate checks,
+one permitting and one refusing; the three-link accounting chain of custody with
+the ledger event asserted to exist; a resumed run refusing before any mutation;
+reconciliation recorded clean, recorded broken, and persisted; an unexplained
+remote position blocking without repair; the input freeze recording stale as
+stale and unreadable as unreadable; the execution journal holding the full
+lifecycle, verifying, anchored, written before the order is sent, and carrying
+no quantity of its own; the request audit's exact host classification,
+identifier-free route classes, pre-dispatch attempt records, and a failed audit
+blocking a mutation with zero network calls; and a credential scan over every
+durable artefact a run produces.
+
+**Both schedule types must satisfy the coordinator's contract.**
+`test_both_schedule_types_satisfy_the_coordinator_contract` asserts
+`PaperOperationsSchedule` and `StrategyOperationsSchedule` both conform to
+`OperationalSchedule`, and that their slots conform to `OperationalSlot`
+including the zero-argument `due_at()`. This exists because the coordinator was
+annotated for the first while production passed the second, `_runtime_schedule`
+returned `Any` so mypy never saw it, and three call sites reached a slot's due
+time through a signature only one of them had — raising `TypeError` on every
+production run.
+
+The B2 checkpoint adds `test_storage_contract.py`, `test_storage_local.py`,
+`test_storage_equivalence.py` and `test_storage_neutral.py`: local/memory backend
+equivalence, strict absence-versus-unavailability, unsafe-key refusal, parser
+failure propagation, opaque ETags, reconciliation counters, and batch-local
+sibling orphan detection. B2.5 adds `test_control_plane.py`: control-root
+resolution without creation, unwritten-versus-gone for manifests and
+checkpoints, the separated-root lifecycle, both failure-domain halves, the
+legacy colocated layout, and backend-neutral preflight. Existing SEC evidence
+regression suites remain gates. B2.6 adds `test_storage_configuration.py`:
+explicit backend selection, no local fallback from `b2`, offline B2 validation,
+and credential non-leakage across `repr`, errors, logs and status output. B2.7
+adds `test_storage_b2.py` and the `b2` parameter of the contract and
+reconciliation suites: the bucket backend must keep every promise the
+directory backend keeps, offline.
+
+These must keep passing. Each one encodes a decision that cost something to
+learn.
+
+| Test | Protects |
+| --- | --- |
+| `tests/integration/test_migrations.py::test_migrating_a_populated_database_preserves_its_rows` | the 1.6-million-row deletion never recurs |
+| `tests/integration/test_migrations.py::test_the_migrated_schema_matches_the_models` | migrations and models cannot drift |
+| `tests/integration/test_scoring_pipeline.py::test_a_current_company_scores_exactly_what_v1_1_scored` | V1.2 moved no number — the golden value was measured against the last V1.1 commit |
+| `tests/integration/test_scoring_pipeline.py::test_every_current_ranking_view_excludes_a_stale_score` | the V1.2 policy applies to all four views |
+| `tests/integration/test_scoring_pipeline.py::test_a_stale_company_keeps_its_score_and_leaves_the_ranking` | a stale score is withheld from rankings, not deleted |
+| `tests/integration/test_scoring_pipeline.py::test_a_snapshot_predating_freshness_still_ranks` | pre-`0020` rows are not retroactively stale |
+| `tests/integration/test_scoring_pipeline.py::test_a_bank_stays_in_the_database_and_out_of_the_ranking` | unsupported sectors are recorded, not dropped |
+| `packages/domain/tests/test_audit_regressions.py` | ticker normalisation, bar validation, boundary inclusivity, consolidated-volume preference |
+| `packages/domain/tests/test_scoring_v11_guards.py` | the three V1.1 guards, their stacking, and component maximums |
+| `packages/domain/tests/test_period_cadence.py` | staleness scales with cadence; `UNKNOWN` is never reported stale |
+| `packages/domain/tests/test_scoring_currency_safety.py` | an enterprise value without a conversion is rejected outright |
+| `packages/domain/tests/test_statements.py` | a bank is recognised from its statements; a manufacturer with a finance arm is not |
+| `packages/deep-research/tests/test_brief.py` | fingerprints are reproducible across reassembly and refetch |
+| `tests/integration/test_pit_capture.py::test_a_completed_day_cannot_be_changed_by_a_later_score` | hindsight cannot rewrite the record — the property the whole phase rests on |
+| `tests/integration/test_pit_capture.py::test_a_partial_run_leaves_no_day_behind` | a crashed capture leaves no half-day marked good |
+| `tests/integration/test_migrations.py::test_the_identity_migration_preserves_a_populated_historical_security` | `0027` rebuilds a parent with three cascading children and deletes none of them |
+| `packages/domain/tests/test_identity.py::TestATickerReuseIsADifferentSecurity` | two issuers under one symbol are never spliced into one history |
+| `packages/domain/tests/test_identity.py::TestAReverseSplitPreservesTheSecurity` | a new CUSIP is a new interval, never a new security — and the retired one stops answering |
+| `packages/domain/tests/test_identity.py::TestEvidenceAndItsAbsence` | `EvidenceVerdict` has no `ABSENT`: silence in the fails record can never become a claim |
+| `tests/integration/test_security_identity.py::TestHistoricalSecuritiesStayOutOfTheLiveUniverse` | resolving a delisted symbol writes no `companies` row |
+| `tests/integration/test_security_identity.py::TestForwardReturnsCarryExactlyOneIdentity` | a measurement names one identity, never both and never neither |
+| `tests/integration/test_security_identity.py::TestDuplicateMeasurementsAreRefusedPerIdentityKind` | the partial unique indexes bite for each identity kind independently |
+| `tests/integration/test_historical_outcomes.py::TestASecurityWithNoCompanyRow::test_a_historical_security_outlives_the_deletion_of_its_company_row` | the survivorship test — the live row is deleted and the outcome is unchanged |
+| `tests/integration/test_historical_outcomes.py::TestTheMixedUniverseQuery` | survivors and delisted names come back from one query, no union and no flag |
+| `tests/integration/test_historical_outcomes.py::TestIdentityIsNeverTheTicker` | two occupants of one symbol keep separate prices, outcomes and terminal events |
+| `tests/integration/test_historical_outcomes.py::TestTerminalOutcomes::test_a_collapsing_price_never_becomes_a_terminal_value` | a falling tape is never read as a settlement |
+| `tests/integration/test_historical_outcomes.py::TestTheScoreBoundary` | outcome availability and score availability stay separate concepts |
+| `tests/integration/test_historical_outcomes.py::TestNoLookAhead` | a later interval, action or delisting cannot reach the decision-date state |
+| `tests/integration/test_universe_membership.py::TestSurvivorsAndExits::test_membership_survives_the_deletion_of_every_company_row` | historical membership outlives the emptying of `companies` |
+| `tests/integration/test_universe_membership.py::TestPricePresenceIsNotMembership` | Rule B — a priced security with no venue is `UNKNOWN`, never a member |
+| `tests/integration/test_universe_membership.py::TestInferenceIsNeverDressedAsObservation` | no member verdict is ever written as observed, and each names what it carried |
+| `tests/integration/test_universe_membership.py::TestFutureInformationCannotLeakBackward` | a 2024 listing is not a 2022 member; a future exit cannot rewrite the past |
+| `tests/integration/test_pit_attribution.py::TestBedBathAndBeyondAreTwoOccupants` | the live holder of a reused symbol never owns its predecessor's months, and the predecessor never owns the successor's |
+| `tests/integration/test_pit_attribution.py::TestALiveCompanyIsAClaimantNotADefault` | a stored exit date alone never moves a symbol off the live roster — the 127 same-business rows stay put |
+| `tests/integration/test_pit_attribution.py::TestAPredecessorsFilingNeverClassifiesItsSuccessor` | the mirror defect: an old cover page cannot classify a later occupant's months |
+| `tests/unit/test_sec_evidence_storage.py::TestTheRootIsNeverCreated` | an unmounted evidence root raises and leaves no directory on the boot disk |
+| `tests/unit/test_sec_evidence_storage.py::TestAnArtifactIsWholeOrAbsent` | an interrupted write leaves nothing, and a destination outside the root is refused |
+| `tests/integration/test_sec_evidence_harvest.py::TestAnArtifactIsNeverFetchedTwice` | a verified artifact is reused; a corrupt or unprovenanced one is re-fetched |
+| `tests/integration/test_sec_evidence_harvest.py::TestBudgetsStopTheRunCleanly` | request and byte limits stop the run and the next run resumes |
+| `tests/integration/test_universe_membership.py::TestIdentityIsNeverTheTicker` | ticker reuse gives two independent membership histories |
+| `tests/integration/test_pit_capture.py::test_the_first_capture_records_a_baseline_not_a_dated_event` | no membership date is ever fabricated |
+| `tests/integration/test_filing_observations.py::test_a_restatement_appends_and_the_original_survives` | a revision never destroys the figure it replaced |
+| `tests/integration/test_filing_observations.py::test_period_end_is_never_used_as_availability` | the classic look-ahead trap stays shut |
+| `packages/data-access/tests/test_pit_repositories.py` | immutability, append-only writes, and `filed_date` selection |
+| `packages/domain/tests/test_features.py` | a named window used exactly its named length |
+| `tests/integration/test_market_signals.py::test_a_stored_signal_cannot_change_when_operational_tables_move` | a derived signal cannot drift when the operational tables are rewritten |
+| `tests/integration/test_market_signals.py::test_deriving_signals_cannot_alter_any_score` | the market layer is inert with respect to CompounderScore |
+| `tests/integration/test_market_signals.py::test_a_new_version_appends_beside_the_old_one` | changing the rules never restates what was said at the time |
+| `packages/domain/tests/test_signals.py` | percentile determinism, multi-label setups, and the tri-state verdict |
+| `tests/integration/test_pit_metrics.py::test_a_restatement_is_invisible_until_it_is_filed` | the worked restatement: January sees nothing, March the original, May the revision |
+| `packages/domain/tests/test_pricing.py::test_anchoring_on_the_valuation_date_would_undervalue_by_the_factor` | the wrong anchor is named, so reintroducing it fails rather than passes quietly |
+| `packages/domain/tests/test_pricing.py::test_the_window_between_a_split_and_the_next_filing` | the two months where the newest filed count is on the old basis |
+| `packages/domain/tests/test_pricing.py::test_the_valuation_is_continuous_across_the_split` | a company's size does not change because its shares were divided |
+| `packages/domain/tests/test_outcomes.py::test_the_observation_session_is_never_the_entry` | a snapshot computable at a close is never filled at that close |
+| `packages/domain/tests/test_outcomes.py::test_an_interrupted_outcome_has_no_return` | neither -100% nor 0% is assumed for a security that stopped trading |
+| `packages/domain/tests/test_outcomes.py::test_a_one_day_hole_is_unpriced_not_interrupted` | our missing bars are never counted as delistings |
+| `tests/integration/test_pit_outcomes.py::test_a_delisting_is_stored_without_a_company_row` | the delisting registry never pollutes the investable set |
+| `tests/integration/test_pit_outcomes.py::test_without_a_benchmark_there_is_no_calendar_and_nothing_is_measured` | a security's own bars never stand in for the market's sessions |
+| `tests/integration/test_pit_metrics.py::test_the_operational_table_cannot_influence_a_historical_metric` | a historical metric cannot drift when `financial_snapshots` is overwritten |
+| `tests/integration/test_pit_metrics.py::test_a_metric_waits_for_its_slowest_input` | a multi-concept metric uses only facts available at the date |
+| `tests/integration/test_pit_metrics.py::test_two_decision_dates_see_two_different_companies` | the end-to-end temporal scenario |
+| `packages/api-clients/tests/test_edgar_observations.py::test_rebuilding_a_document_reproduces_the_same_periods` | the point-in-time path normalises identically to the live one |
+| `packages/domain/tests/test_survivorship.py` | the delisting-reason taxonomy, the as-of membership rule, and the readiness gaps |
+| `tests/integration/test_backtest_readiness.py::test_a_security_delisted_before_the_date_is_not_a_member` | a delisted name leaves the past universe — survivorship in its pure form |
+| `tests/integration/test_backtest_readiness.py::test_a_filing_becomes_visible_only_after_it_was_filed` | the reconstructed score reads no fundamental before its filing date |
+| `tests/integration/test_backtest_readiness.py::test_a_delisted_only_security_is_answerable_through_its_fate` | a security with no company row is answered through the registry, never dropped |
+| `tests/integration/test_backtest_readiness.py::test_signals_backfill_for_a_past_date_from_stored_prices` | signal history is backfillable and point-in-time |
+| `tests/integration/test_historical_securities.py::test_a_delisted_security_reconstructs_with_no_companies_row` | a delisted name is scoreable with no `companies` row |
+| `tests/integration/test_historical_securities.py::test_a_namesake_company_cannot_change_the_historical_market_cap` | a reused ticker's live company cannot leak into a historical score |
+| `tests/integration/test_historical_securities.py::test_a_future_split_does_not_leak_a_share_count_backward` | a split after the date corrects the price, never the count |
+| `tests/integration/test_historical_securities.py::test_the_historical_path_scores_identically_to_the_company_path` | the historical path reuses the frozen scorer, not a second one |
+| `tests/integration/test_historical_securities.py::test_a_missing_terminal_value_stays_none_never_zero` | an unpriced receivership stays UNKNOWN |
+
+P2.2 adds `tests/integration/test_p2_2_external_paper.py` — 211 tests, all
+against an injected fake transport, so the gate reaches no network. The rows
+below are the ones whose absence would be expensive.
+
+| Test | Protects |
+| --- | --- |
+| `test_p2_2_external_paper.py::test_no_environment_string_unlocks_live_trading` | no value of `environment` — including `production`, `prod`, `real`, `true` — reaches a live venue |
+| `test_p2_2_external_paper.py::test_a_live_endpoint_is_refused` | a live host is refused even when the caller asks for paper |
+| `test_p2_2_external_paper.py::test_an_unknown_host_is_refused_rather_than_assumed_paper` | the default for an unrecognised host is refusal, not permission |
+| `test_p2_2_external_paper.py::test_a_live_key_prefix_is_refused_even_against_the_paper_host` | each of the three checks binds on its own |
+| `test_p2_2_external_paper.py::test_exactly_one_mutating_request_on_every_path` | one POST per submission on all five outcome paths — the property that cannot double a position |
+| `test_p2_2_external_paper.py::test_the_intent_is_durable_before_the_request_is_made` | a crash during the request leaves a record naming the order that may now exist |
+| `test_p2_2_external_paper.py::test_a_lost_response_is_resolved_by_lookup_not_by_resending` | a timed-out POST whose order exists is found, not duplicated |
+| `test_p2_2_external_paper.py::test_an_unresolvable_submission_stays_unknown` | `REMOTE_STATE_UNKNOWN` is never downgraded, and the intent survives |
+| `test_p2_2_external_paper.py::test_a_locally_refused_order_leaves_no_intent_and_sends_nothing` | validation precedes durability, so a refusable order leaves nothing behind |
+| `test_p2_2_external_paper.py::test_a_stale_display_ticker_is_never_used_as_a_fallback` | a reassigned ticker cannot route an order to another company |
+| `test_p2_2_external_paper.py::test_two_identities_cannot_share_a_venue_symbol` | a remote fill is never attributed to whichever identity was found first |
+| `test_p2_2_external_paper.py::test_an_unmapped_provider_status_is_refused` | the status map has no default branch to report a working order as dead |
+| `test_p2_2_external_paper.py::test_a_pending_cancel_is_still_working` | a cancel asked for is not a cancel done |
+| `test_p2_2_external_paper.py::test_the_same_execution_reported_ten_times_reads_as_one` | reading the venue repeatedly posts a fill once |
+| `test_p2_2_external_paper.py::test_a_fee_the_venue_did_not_state_is_unknown_not_zero` | missing is not zero, at the one boundary where zero is usually right |
+| `test_p2_2_external_paper.py::test_unreadable_positions_are_never_substituted_with_an_empty_list` | a failed read never reconciles as the book having vanished |
+| `test_p2_2_external_paper.py::test_a_sweep_never_changes_the_book` | reconciliation reads three records and writes none |
+| `test_p2_2_external_paper.py::test_the_reconciliation_module_exposes_no_repair_function` | no repair surface exists to be reached for later |
+| `test_p2_2_external_paper.py::test_a_local_session_may_not_hold_a_broker_account` | a simulator session cannot hold a credential it would eventually use |
+| `test_p2_2_external_paper.py::test_no_venue_is_live` | the venue enum has no live member and no third member to fall back to |
+| `test_p2_2_external_paper.py::test_preflight_withholds_readiness_while_a_submission_is_unresolved` | an unknown order blocks the next plan rather than being planned around |
+| `test_p2_2_external_paper.py::test_the_execution_core_imports_no_http_client` | network capability stays contained to `external/` |
+| `test_p2_2_external_paper.py::test_a_report_is_credential_scanned_on_the_way_out` | no key, header, token or account number reaches a report |
+| `test_p2_2_external_paper.py::test_the_v1_1_manifest_still_says_no_external_broker` | each manifest version keeps its own answers |
+| `test_p2_2_external_paper.py::test_the_adapter_exposes_no_forbidden_convenience_api` | no liquidate, flatten, transfer, funding or live-enabling call exists |
+
+P2.2C adds `tests/unit/test_alpaca_paper_transport.py` (80 tests, `httpx.MockTransport`,
+no socket) and `tests/integration/test_p2_2c_paper_preflight.py` (27 tests). The
+rows below are the ones whose absence would be expensive.
+
+| Test | Protects |
+| --- | --- |
+| `test_alpaca_paper_transport.py::test_a_live_or_brokerage_host_is_refused_by_name` | the transport cannot be constructed against a live or brokerage host |
+| `test_alpaca_paper_transport.py::test_anything_not_provably_the_paper_origin_is_refused` | a non-HTTPS scheme, userinfo, a non-443 port, an IP literal, `localhost` and an unknown host all fail closed |
+| `test_alpaca_paper_transport.py::test_a_live_host_is_refused_before_any_request_is_made` | the refusal precedes any request, so no credential is ever sent to a live host |
+| `test_alpaca_paper_transport.py::test_an_absolute_url_as_a_path_cannot_leave_the_locked_origin` | a client with a base_url still honours an absolute target; this is the check that stops it |
+| `test_alpaca_paper_transport.py::test_the_production_client_is_locked_down` | redirects off and `trust_env` off — an environment variable cannot re-route a submission |
+| `test_alpaca_paper_transport.py::test_a_redirect_is_refused_rather_than_followed` | a 3xx never moves an order request to another origin |
+| `test_alpaca_paper_transport.py::test_a_timeout_leaves_a_mutation_unknown_not_failed` | the distinction the whole submission protocol rests on |
+| `test_alpaca_paper_transport.py::test_a_failed_mutation_is_attempted_exactly_once` | no retry of a `POST`, on any failure class |
+| `test_alpaca_paper_transport.py::test_the_transport_module_contains_no_retry_loop` | no retry surface exists in the module to be reached for later |
+| `test_alpaca_paper_transport.py::test_a_decimal_in_the_payload_is_refused_before_anything_is_sent` | a local serialisation bug never becomes a network ambiguity that strands an intent |
+| `test_alpaca_paper_transport.py::test_the_credentials_never_appear_in_a_classified_failure` | an exception's text is never rendered into a durable record |
+| `test_alpaca_paper_transport.py::test_only_allow_listed_headers_are_recorded` | a `Set-Cookie` or `Authorization` response header is never retained |
+| `test_alpaca_paper_transport.py::test_the_credentials_are_absent_from_the_evidence_fingerprint_body` | the evidence digest is over the response, never the credentialed request |
+| `test_p2_2c_paper_preflight.py::test_the_preflight_makes_no_mutating_request` | the preflight is read-only, asserted by counting methods |
+| `test_p2_2c_paper_preflight.py::test_another_account_withholds_readiness` | authenticating against some paper account is not proof it is this book's |
+| `test_p2_2c_paper_preflight.py::test_an_account_mismatch_submits_nothing` | a mismatch stops before any mutation |
+| `test_p2_2c_paper_preflight.py::test_the_artefact_carries_no_account_number` | neither the account id nor the account number reaches the artefact |
+| `test_p2_2c_paper_preflight.py::test_the_artefact_states_what_it_does_not_establish` | the artefact discloses that no provider field attests paper-ness |
+
+P2.2D adds `tests/integration/test_p2_2d_certification_repairs.py` (47 tests).
+Each row below is a defect that passed the fake-transport suite.
+
+| Test | Protects |
+| --- | --- |
+| `test_p2_2d_certification_repairs.py::test_the_fill_query_sends_the_provider_order_id` | the activities filter is the provider `order_id`, which is the only one the endpoint honours |
+| `test_p2_2d_certification_repairs.py::test_the_fill_query_never_sends_a_client_order_id` | the parameter whose silent rejection caused the defect is never sent |
+| `test_p2_2d_certification_repairs.py::test_the_fill_path_never_derives_a_client_order_id` | no fallback exists to be reached for when a filter appears not to work |
+| `test_p2_2d_certification_repairs.py::test_an_unrelated_order_fill_on_the_same_page_is_refused` | an ignored filter cannot attribute another order's fill to this one |
+| `test_p2_2d_certification_repairs.py::test_a_fill_in_an_unmapped_symbol_is_refused` | a fill that cannot be attributed to an identity is never posted |
+| `test_p2_2d_certification_repairs.py::test_a_non_fill_activity_is_ignored_not_posted` | a dividend or fee on a mixed page is not an execution |
+| `test_p2_2d_certification_repairs.py::test_polling_the_same_fill_repeatedly_yields_the_same_single_fill` | repeated retrieval stays exactly once |
+| `test_p2_2d_certification_repairs.py::test_an_order_with_no_recorded_provider_id_cannot_have_fills_read` | fails closed rather than guessing an id |
+| `test_p2_2d_certification_repairs.py::test_a_paper_proof_cannot_be_built_from_configuration` | the gate that could not fail cannot be satisfied by settings |
+| `test_p2_2d_certification_repairs.py::test_a_paper_proof_from_a_live_origin_is_an_incident_not_a_proof` | a successful live-host reply is never paper evidence |
+| `test_p2_2d_certification_repairs.py::test_a_paper_proof_binds_the_response_it_was_built_from` | the proof's digest is the account read's digest |
+| `test_p2_2d_certification_repairs.py::test_the_gate_fails_without_a_proof` | an unapproved origin withholds the gate |
+| `test_p2_2d_certification_repairs.py::test_the_preflight_reads_each_endpoint_exactly_once` | three requests, not six — the fingerprint describes the data reported |
+| `test_p2_2d_certification_repairs.py::test_the_reported_values_and_the_fingerprints_come_from_one_response` | the audit binding the double-read destroyed |
+| `test_p2_2d_certification_repairs.py::test_the_working_order_read_asks_for_open_orders` | `status=open`, so a count labelled "working" is working orders |
+| `test_p2_2d_certification_repairs.py::test_the_preflight_never_fetches_order_history` | terminal history is not a reconciliation input |
+| `test_p2_2d_certification_repairs.py::test_no_mutating_request_is_ever_repeated_by_the_adapter` | the cancel repair introduced no retry |
+| `test_p2_2d_certification_repairs.py::test_the_adapter_sends_exactly_one_delete_per_cancellation_call` | one DELETE per call, structurally |
+| `test_p2_2d_certification_repairs.py::test_cancellation_resolution_makes_no_mutating_request` | recovery reads; it never resends |
+| `test_p2_2d_certification_repairs.py::test_the_frozen_v1_and_v1_1_code_sets_did_not_move` | V1 stays 40 and V1.1 stays 50, so the frozen manifests hold |
+| `test_p2_2_external_paper.py::test_a_clean_delete_status_alone_does_not_prove_cancellation` | a 204 is not a terminal order |
+| `test_p2_2_external_paper.py::test_an_order_that_filled_before_the_cancel_is_reported_filled` | a lost race is FILLED, never CANCELLED |
+| `test_p2_2_external_paper.py::test_a_cancellation_intent_is_durable_before_the_delete` | a crash during the DELETE leaves a record naming the order |
+
+P2.2E adds `tests/integration/test_p2_2e_paper_canary.py` (27 tests, all offline
+against a fake venue that models the activities-feed lag the live run exposed).
+
+| Test | Protects |
+| --- | --- |
+| `test_p2_2e_paper_canary.py::test_the_canary_survives_the_activities_feed_lagging` | an empty first activities read is not "no fill" |
+| `test_p2_2e_paper_canary.py::test_the_canary_ingests_each_fill_exactly_once` | one accounting event per execution, duplicate poll admits nothing |
+| `test_p2_2e_paper_canary.py::test_the_accounting_event_id_derives_from_the_provider_execution_id` | the derivation that makes re-reading safe |
+| `test_p2_2e_paper_canary.py::test_a_pre_existing_position_blocks_the_canary` | an unaccounted holding stops the run before any order |
+| `test_p2_2e_paper_canary.py::test_a_blocked_canary_submits_nothing` | a failed precondition means zero mutations |
+| `test_p2_2e_paper_canary.py::test_the_canary_submits_exactly_two_orders` | entry and cleanup, and nothing else |
+| `test_p2_2e_paper_canary.py::test_the_canary_never_cancels_anything` | cleanup is a trade, not a cancel |
+| `test_p2_2e_paper_canary.py::test_the_canary_closes_what_it_opened` | no residual left behind |
+| `test_p2_2e_paper_canary.py::test_two_runs_derive_different_client_order_ids` | the run tag, without which a second run adopts the first run's order |
+| `test_p2_2e_paper_canary.py::test_the_run_tag_is_stable_within_a_run` | a retry after a crash stays idempotent |
+| `test_p2_2e_paper_canary.py::test_an_unsuitable_instrument_is_refused` | halted, inactive and non-equity assets fail before an order exists |
+| `test_p2_2e_paper_canary.py::test_asset_fields_default_to_not_permitted` | an omitted provider field reads as "not permitted" |
+| `test_p2_2e_paper_canary.py::test_fractional_is_declared_from_the_asset_read` | the capability follows the instrument, not a venue default |
+| `test_p2_2e_paper_canary.py::test_the_artefact_states_it_is_not_live_trading` | every artefact carries the canary classification |
+| `test_p2_2e_paper_canary.py::test_the_artefact_carries_no_credential_or_account_number` | nothing identifying reaches the certification record |
+| `test_p2_2e_paper_canary.py::test_the_artefact_does_not_claim_reproducibility` | the honest reproducibility language survives |
+| `test_p2_2e_paper_canary.py::test_a_residual_is_closed_by_a_compensating_order` | a stranded position is traded out, not liquidated |
+
+P2.3 adds `tests/integration/test_p2_3_paper_operations.py` (120 tests, all
+offline against a stub environment and an injected clock).
+
+| Test | Protects |
+| --- | --- |
+| `test_p2_3_paper_operations.py::test_a_fresh_install_is_killed` | absent control state is never permission |
+| `test_p2_3_paper_operations.py::test_corrupt_control_state_fails_closed` | an unparseable kill switch resolves to killed |
+| `test_p2_3_paper_operations.py::test_a_tampered_kill_state_fails_closed` | a forged ACTIVE state is refused |
+| `test_p2_3_paper_operations.py::test_a_kill_survives_a_restart` | a restart is not a recovery |
+| `test_p2_3_paper_operations.py::test_resuming_after_a_kill_needs_recovery_not_a_restart` | leaving a kill needs reconciliation and no open blocking incident |
+| `test_p2_3_paper_operations.py::test_a_kill_blocks_submission_and_liquidates_nothing` | a kill is not a liquidation |
+| `test_p2_3_paper_operations.py::test_an_unresolved_owned_order_is_worse_than_a_plain_kill` | the two states are never collapsed |
+| `test_p2_3_paper_operations.py::test_an_authorization_cannot_name_a_live_environment` | no live operations mode exists |
+| `test_p2_3_paper_operations.py::test_an_authorization_cannot_cover_any_account` | a wildcard grant would survive a repointed credential |
+| `test_p2_3_paper_operations.py::test_arming_states_it_authorises_no_order` | arming permits a coordinator, not a trade |
+| `test_p2_3_paper_operations.py::test_an_observe_only_grant_does_not_permit_paper_execution` | a narrow grant is not widened at runtime |
+| `test_p2_3_paper_operations.py::test_a_second_invocation_for_the_same_slot_is_a_no_op` | one scheduled decision never becomes two orders |
+| `test_p2_3_paper_operations.py::test_a_stale_lease_is_not_taken_on_age` | a crashed run may already have submitted |
+| `test_p2_3_paper_operations.py::test_a_killed_run_has_no_legal_exit` | the transition table forbids resuming after a kill |
+| `test_p2_3_paper_operations.py::test_an_executing_run_cannot_go_back_to_planning` | no edge re-submits orders already at the venue |
+| `test_p2_3_paper_operations.py::test_there_is_no_degraded_path_to_a_mutation` | only HEALTHY permits a submission |
+| `test_p2_3_paper_operations.py::test_health_fails_closed_when_a_check_did_not_run` | silence is not a pass |
+| `test_p2_3_paper_operations.py::test_a_provider_outage_blocks_and_never_falls_back` | the local simulator is never a fallback |
+| `test_p2_3_paper_operations.py::test_a_stale_input_blocks_the_run` | an input existing is not evidence it describes the market |
+| `test_p2_3_paper_operations.py::test_an_input_exactly_at_the_limit_is_fresh` | the freshness boundary is explicit and consistent |
+| `test_p2_3_paper_operations.py::test_a_future_dated_input_is_not_fresh` | a future as_of is reported, not clamped |
+| `test_p2_3_paper_operations.py::test_a_missed_slot_is_recorded_and_never_run` | no backfill trading |
+| `test_p2_3_paper_operations.py::test_a_kill_during_the_run_stops_before_the_first_order` | permission is re-read, not cached |
+| `test_p2_3_paper_operations.py::test_a_kill_between_two_orders_keeps_the_first_and_stops_the_second` | the critical mid-run case |
+| `test_p2_3_paper_operations.py::test_the_submission_gate_runs_once_per_order` | the gate is per submission, not per run |
+| `test_p2_3_paper_operations.py::test_remote_state_unknown_blocks_the_whole_account` | ambiguity is not isolated so other names keep trading |
+| `test_p2_3_paper_operations.py::test_a_reconciliation_break_blocks_and_is_never_repaired` | no operational auto-repair |
+| `test_p2_3_paper_operations.py::test_a_blocking_incident_cannot_resolve_itself` | a system that clears its own alarms has none |
+| `test_p2_3_paper_operations.py::test_re_detecting_a_condition_touches_one_incident` | a hundred copies of one problem do not read as a hundred problems |
+| `test_p2_3_paper_operations.py::test_the_run_journal_detects_truncation` | the anchor catches what the chain cannot |
+| `test_p2_3_paper_operations.py::test_an_illegal_transition_is_refused_before_it_is_written` | the P1.4 pre-write lesson |
+| `test_p2_3_paper_operations.py::test_operational_state_cannot_be_written_into_another_domain` | control state never shares a root with evidence or ledgers |
+| `test_p2_3_paper_operations.py::test_a_blocked_run_is_not_reported_as_a_success` | a correct refusal is not an achievement |
+| `test_p2_3_paper_operations.py::test_the_execution_and_accounting_versions_are_not_bumped` | operations did not move execution or accounting semantics |
+
+P2.4 adds `tests/integration/test_p2_4_paper_shadow_soak.py` (58 tests) and
+`tests/integration/test_p2_4_required_drills.py` (26 tests), all offline.
+
+| Test | Protects |
+| --- | --- |
+| `test_p2_4_paper_shadow_soak.py::test_a_session_before_activation_cannot_count` | the prospective boundary, which is the whole design |
+| `test_p2_4_paper_shadow_soak.py::test_a_frozen_protocol_cannot_be_replaced` | the goalposts cannot move after the first observation |
+| `test_p2_4_paper_shadow_soak.py::test_a_soak_cannot_be_activated_twice` | one armed soak, not a series of attempts |
+| `test_p2_4_paper_shadow_soak.py::test_the_gates_live_inside_the_protocol_fingerprint` | a changed threshold changes the fingerprint |
+| `test_p2_4_paper_shadow_soak.py::test_the_report_has_no_pass_rate_field` | 19 of 20 clean is a failed soak, not 95% |
+| `test_p2_4_paper_shadow_soak.py::test_nineteen_clean_sessions_and_one_duplicate_order_fails` | one zero-tolerance breach is not averaged away |
+| `test_p2_4_paper_shadow_soak.py::test_an_observation_is_not_overwritten` | evidence appends; corrections supersede |
+| `test_p2_4_paper_shadow_soak.py::test_recording_the_identical_observation_twice_is_a_no_op` | a retry is safe because the id is content-addressed |
+| `test_p2_4_paper_shadow_soak.py::test_a_correction_preserves_the_original` | a correction cannot silently replace what it corrects |
+| `test_p2_4_paper_shadow_soak.py::test_an_eligible_session_with_no_record_blocks_a_pass` | missing evidence blocks an A without being a breach |
+| `test_p2_4_paper_shadow_soak.py::test_a_missed_session_without_a_trade_is_not_a_failure` | a correct refusal to trade is the system working |
+| `test_p2_4_paper_shadow_soak.py::test_eligible_sessions_are_computed_from_the_calendar` | the denominator is derived, never counted by hand |
+| `test_p2_4_paper_shadow_soak.py::test_the_protocol_states_what_it_does_not_gate_on` | performance is not a gate, so results cannot tune the protocol |
+| `test_p2_4_paper_shadow_soak.py::test_a_hand_edited_observation_is_refused` | a session cannot be made clean by editing JSON |
+| `test_p2_4_paper_shadow_soak.py::test_the_report_is_rebuilt_from_observations_not_a_summary_file` | the verdict is recomputed from evidence, never cached |
+| `test_p2_4_paper_shadow_soak.py::test_a_corrupt_soak_state_never_reads_as_completed` | corrupt state fails closed, like every other control state |
+| `test_p2_4_paper_shadow_soak.py::test_no_soak_artefact_carries_a_credential` | nothing identifying reaches a soak record |
+| `test_p2_4_required_drills.py::test_every_required_drill_passes` | the six failure paths actually behave as the soak assumes |
+| `test_p2_4_required_drills.py::test_a_drill_that_does_not_behave_as_expected_raises` | a failing drill stops arming instead of being filed |
+| `test_p2_4_required_drills.py::test_a_failing_drill_is_still_recorded` | refusing is not the same as hiding |
+| `test_p2_4_required_drills.py::test_the_kill_survives_a_new_store_over_the_same_root` | a restart is not a recovery |
+| `test_p2_4_required_drills.py::test_the_provider_unavailable_drill_blocks_rather_than_substituting` | an outage blocks; the simulator is never substituted |
+| `test_p2_4_required_drills.py::test_the_remote_state_unknown_drill_blocks_the_whole_account` | ambiguity is not isolated |
+| `test_p2_4_required_drills.py::test_a_drill_never_writes_outside_its_own_root` | a drill cannot alter the state the soak is judged on |
+| `test_p2_4_required_drills.py::test_no_soak_command_offers_a_live_flag` | no runtime flag unlocks live trading |
+| `test_p2_4_required_drills.py::test_the_declared_soak_calendar_lists_no_declared_closure` | a closure listed as a session would strand the soak forever |
+| `test_p2_4_required_drills.py::test_no_declared_session_closes_before_the_soak_would_run` | no session is scheduled into a market that already shut |
+| `test_p2_4_required_drills.py::test_the_soak_run_time_is_inside_every_declared_session` | the run time holds on all 76 declared sessions |
+| `test_p2_4_required_drills.py::test_the_first_eligible_session_is_the_next_declared_one` | the day somebody arms on is usually not itself a session |
+| `test_p2_4_required_drills.py::test_the_operational_root_is_not_committable` | `git add -A` must never stage kill state or an account fingerprint |
+
+S1.0 adds `tests/integration/test_s1_0_strategy_authority.py` (93 tests), all
+offline.
+
+| Test | Protects |
+| --- | --- |
+| `test_s1_0_strategy_authority.py::test_the_look_ahead_check_compares_instants_not_strings` | the string-comparison bug that admits evidence from after the decision |
+| `test_s1_0_strategy_authority.py::test_evidence_in_a_different_offset_before_the_close_is_admissible` | the mirror case, which would withhold good evidence |
+| `test_s1_0_strategy_authority.py::test_evidence_computed_after_the_close_is_refused` | no future input reaches a decision |
+| `test_s1_0_strategy_authority.py::test_no_older_record_is_substituted_for_a_future_one` | no fallback that would be a different decision wearing this fingerprint |
+| `test_s1_0_strategy_authority.py::test_a_record_without_a_timestamp_is_refused_not_dropped` | dropping it would move the decile boundary silently |
+| `test_s1_0_strategy_authority.py::test_a_naive_timestamp_is_refused` | a timestamp whose zone was guessed is worse than one that failed |
+| `test_s1_0_strategy_authority.py::test_the_decile_rule_is_frozen_at_the_boundaries` | the exact target count at N=0,1,9,10,11,19,20,21,100,101 |
+| `test_s1_0_strategy_authority.py::test_ties_resolve_on_durable_identity_not_ticker` | a reassigned symbol cannot reorder the ranking |
+| `test_s1_0_strategy_authority.py::test_reversing_the_input_order_changes_nothing` | the decision is invariant to input ordering |
+| `test_s1_0_strategy_authority.py::test_no_clock_reading_enters_the_decision_identity` | a retry is recognisable as a retry |
+| `test_s1_0_strategy_authority.py::test_a_missing_score_is_never_treated_as_zero_or_a_median` | missing remains missing |
+| `test_s1_0_strategy_authority.py::test_no_decision_due_never_implies_liquidation` | a mid-month session does not exit the portfolio |
+| `test_s1_0_strategy_authority.py::test_month_ends_come_from_the_calendar` | never weekday arithmetic; a Saturday 31st moves the month end |
+| `test_s1_0_strategy_authority.py::test_a_decision_is_never_executable_in_its_own_session` | a close-derived decision is not executed earlier that session |
+| `test_s1_0_strategy_authority.py::test_a_decision_with_no_following_session_is_refused` | a decision nothing can execute is not recorded as actionable |
+| `test_s1_0_strategy_authority.py::test_a_name_just_outside_the_decile_is_not_retained` | no hysteresis; H2's rule is not borrowed |
+| `test_s1_0_strategy_authority.py::test_risk_can_cut_the_strategy_exposure_and_the_strategy_cannot_object` | the risk engine remains the only sizing authority |
+| `test_s1_0_strategy_authority.py::test_the_strategy_package_reads_no_cash_or_buying_power` | the structural reason it cannot size around risk |
+| `test_s1_0_strategy_authority.py::test_the_strategy_package_imports_no_broker` | no order path exists to be reached for later |
+| `test_s1_0_strategy_authority.py::test_the_strategy_package_imports_no_h2_module` | H2 stays frozen and isolated |
+| `test_s1_0_strategy_authority.py::test_a_changed_strategy_fingerprint_is_refused` | an edited strategy does not inherit an old approval |
+| `test_s1_0_strategy_authority.py::test_a_live_environment_cannot_be_granted` | no grant creates live trading |
+| `test_s1_0_strategy_authority.py::test_the_policy_makes_no_efficacy_claim` | the artefact never implies a validated edge |
+| `test_s1_0_strategy_authority.py::test_corrupt_state_is_refused_not_defaulted` | a defaulted previous selection would exit every holding |
+| `test_s1_0_strategy_authority.py::test_the_golden_decision_is_exactly_as_expected` | the whole selection path, pinned |
+
+### The gate
+
+`make check` — lint, format check, mypy strict, pytest with coverage failing
+under **80%**. It is what CI runs; run it rather than the individual tools.
+`make check-web` is separate and needs Node. Touching `frontend/` means both.

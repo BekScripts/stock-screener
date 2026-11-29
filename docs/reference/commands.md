@@ -82,7 +82,7 @@ which are overwritten as better information arrives, and the point-in-time
 record, which is not. `score_snapshots` replaces the day's rows when `score` runs
 again; `pit_score_snapshots` never does. `financial_snapshots` overwrites a
 restated quarter; `fundamental_observations` appends the restatement beside the
-original. See [Project state](PROJECT_STATE.md) for the rules that govern them.
+original. See [Frozen decisions](state/frozen-decisions.md) for the rules that govern them.
 
 ### AI research (Phase 3)
 

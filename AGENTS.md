@@ -15,27 +15,33 @@ If you are about to do something no skill covers, say so before proceeding.
 
 ## The checkpoint
 
-`docs/reference/PROJECT_STATE.md` is the single record of what this project *is*
-right now: current phase, frozen decisions, architecture, score definitions, data
-contracts, migrations, known limitations, completed experiments, regression
-requirements and the things explicitly not to change.
+`docs/reference/PROJECT_STATE.md` is the one-page record of what this project
+*is* right now: what works, what does not, and what blocks the next milestone.
+`docs/reference/roadmap.md` is the plan. The detail that page used to hold lives
+in `docs/reference/state/`, one topic per page.
 
-**Read it before starting work. Update it in the same commit as any of these:**
+**Read the state page and the roadmap before starting work.** Read
+`docs/reference/state/do-not-change.md` before touching portfolio, execution,
+paper-operations or broker code.
+
+**Update the matching page in the same commit as any of these:**
 
 | Trigger | What to update |
 | --- | --- |
-| A phase completes or is frozen | Current phase, Frozen decisions, Next phase |
-| A new `score_version` | Score definitions, Regression requirements |
-| A new migration | Database migrations, Data contracts |
-| A new frozen rule or ADR | Frozen decisions, Things explicitly not to change |
-| A limitation found and accepted | Known limitations |
-| A validated rollout or measurement | Completed experiments |
-| Data promoted to the primary database | Completed experiments, Latest checkpoint |
-| Any merge to `main` | Latest checkpoint |
+| A milestone's status changes, or a blocker is cleared or found | `PROJECT_STATE.md` |
+| A phase completes or is frozen | `state/phase-log.md`, `state/frozen-decisions.md` |
+| A new `score_version`, migration or data contract | `state/system-reference.md`, `state/regression-requirements.md` |
+| A new frozen rule or ADR | `state/frozen-decisions.md`, `state/do-not-change.md` |
+| A limitation found and accepted | `state/known-limitations.md` |
+| A validated rollout or measurement | `state/experiments.md` |
 
-A change that lands one of those and leaves the checkpoint stale is an
-incomplete change. Everything on that page must be checkable against the
-repository — no number without the run or the test that produced it.
+A change that lands one of those and leaves its page stale is an incomplete
+change. Everything on those pages must be checkable against the repository — no
+number without the run or the test that produced it.
+
+Two rules for `PROJECT_STATE.md` itself: it stays one page, and nothing on it is
+called complete until a real command has done the thing end to end against the
+real paper account or the real dataset. Passing tests are not that.
 
 ## Skills
 
@@ -66,6 +72,13 @@ are written per project as they earn their place. Add one with a new directory
 in `.agents/skills/` and a row in this table, then run `make sync-skills`.
 
 ## Project
+
+This repository holds two layers. **Compounder Radar**, described below, is the
+screener and is complete. **AlphaTrader** is the automated trading system being
+built on its score — research, strategy, risk, accounting, execution and paper
+operations under `src/stock_screener/` — and is paper-only and unfinished. Its
+status is in `docs/reference/PROJECT_STATE.md` and its plan in
+`docs/reference/roadmap.md`.
 
 **Compounder Radar** scans U.S. equities and produces a short list worth
 researching. A filter set is defined as data, evaluated against a universe of
