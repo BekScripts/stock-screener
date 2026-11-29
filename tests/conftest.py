@@ -15,8 +15,8 @@ import hashlib
 import io
 import json
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 from botocore.exceptions import ClientError
@@ -189,6 +189,34 @@ _SETTINGS_ENV_VARS = (
 
 LATEST_SESSION = date(2026, 6, 30)
 """The date every synthetic history ends on, so tests never depend on today."""
+
+
+class _ScoringClock(datetime):
+    """A `datetime` whose `now` is the evening of `LATEST_SESSION`, in UTC."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> Self:
+        """Return 21:00 UTC on `LATEST_SESSION`, in `tz` when one is given."""
+        moment = cls(LATEST_SESSION.year, LATEST_SESSION.month, LATEST_SESSION.day, 21, tzinfo=UTC)
+        return moment if tz is None else moment.astimezone(tz)
+
+
+@pytest.fixture
+def scoring_clock(monkeypatch: pytest.MonkeyPatch) -> date:
+    """Make an undated `score` run describe `LATEST_SESSION` instead of today.
+
+    A CLI test scores the way a user does, with no date, so the run takes the
+    wall clock. Its fixture history ends on a fixed date, and staleness is
+    judged against the score date: left on the real clock, the fixture's
+    newest quarter ages past the 151-day limit and every company drops out of
+    the ranking for a reason unrelated to the test. Only the scoring engine's
+    clock is pinned; everything else still reads the real one.
+
+    Returns:
+        The date an undated score run now describes.
+    """
+    monkeypatch.setattr("stock_screener.scoring.engine.datetime", _ScoringClock)
+    return LATEST_SESSION
 
 
 @pytest.fixture(autouse=True)
