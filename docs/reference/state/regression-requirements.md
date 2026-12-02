@@ -507,6 +507,34 @@ temporary root, a temporary score store and a scripted paper venue.
 | `test_an_out_inside_the_operations_root_is_refused` | staging cannot land in the runtime root |
 | `test_no_run_path_module_imports_the_staging_command` | no run re-derives a universe from the venue |
 
+P1-T4 (added 2026-12-02) pins `PAPER_DEPLOYMENT_INSTALL_V1` in
+`tests/integration/test_p1_t4_deployment_install.py`. These tests stage with
+P1-T3's `stage_deployment` against a bootstrapped temporary V1 root, and drive
+the real `paper-ops deployment-install`.
+
+| Test | Protects |
+| --- | --- |
+| `test_without_confirm_nothing_on_disk_changes` | the plan writes nothing to the root or the staging directory |
+| `test_the_plan_lists_the_risk_policy_last` | the write order: pinned artefacts, then the risk policy |
+| `test_the_binding_is_v4_and_supersedes_v1_directly` | V1 to V4 in one record; no V2 or V3 in the history |
+| `test_the_v4_account_binding_is_the_v1_bindings_unchanged` | the account binding digest is carried, never recomputed or widened |
+| `test_the_installed_runtime_is_accepted_by_composition` | the installed runtime composes, with operator inputs complete |
+| `test_the_post_install_report_is_the_verify_scripts` | the post-install report matches `scripts/verify_operator_runtime.py` line for line |
+| `test_a_tampered_staged_file_is_refused_before_any_write` | a staged file changed after staging is never installed |
+| `test_a_capability_for_another_universe_is_refused_before_any_write` | crossed artefacts are refused even when each matches the manifest |
+| `test_a_staging_read_from_another_account_is_refused_before_any_write` | a V1 runtime is never bound to an identity read through another account |
+| `test_a_grant_that_does_not_cover_the_staged_universe_is_refused_before_any_write` | the reviewed grant does not authorise a re-staged universe |
+| `test_an_armed_runtime_is_refused` | a deployment never changes under a coordinator that may operate |
+| `test_an_unreadable_execution_journal_is_refused_not_read_as_empty` | missing execution evidence is not a clean zero |
+| `test_a_second_install_after_success_is_a_no_op_that_says_so` | the install is idempotent |
+| `test_a_failure_after_step_one_leaves_v1_and_a_runtime_composition_refuses` | an interrupted install is never a mix composition accepts |
+| `test_a_failure_after_step_two_leaves_v4_and_a_runtime_composition_refuses` | the same, after the binding moved |
+| `test_the_same_install_run_again_finishes_from_where_it_stopped` | an interrupted install resumes to one V4 record |
+| `test_a_v1_root_already_holding_a_risk_policy_is_refused_and_left_untouched` | a held policy is the owner's to decide about, even an identical one |
+| `test_a_v4_runtime_holding_another_risk_policy_is_refused` | the unpinned risk policy is never mixed with a new V4 binding |
+| `test_nothing_in_the_install_can_arm_or_reach_a_host` | the command constructs no transport, adapter or arming grant |
+| `test_no_run_path_module_imports_the_install_command` | no scheduled run can reach the command that rebinds the runtime |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing
