@@ -517,8 +517,15 @@ def _declared_binding(
 def _coordinator(
     *, root: Path, schedule: Any, environment: Any, clock: Any, code_commit: str
 ) -> Any:
-    """Build the gating coordinator over this runtime's stores."""
+    """Build the gating coordinator over this runtime's stores.
+
+    `StrategyError` is declared as a refusal: the strategy raises it when it
+    declines to decide, and the coordinator then records the run as blocked
+    with the strategy's code rather than leaving it unfinished. The coordinator
+    imports nothing from `strategies`, so the declaration is made here.
+    """
     from stock_screener.paper_operations import ArmingStore, PaperOperationsCoordinator
+    from stock_screener.strategies import StrategyError
 
     return PaperOperationsCoordinator(
         root=root,
@@ -527,6 +534,7 @@ def _coordinator(
         environment=environment,
         arming=ArmingStore(root),
         code_commit=code_commit,
+        refusals=(StrategyError,),
     )
 
 

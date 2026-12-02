@@ -268,6 +268,13 @@ class PaperOperationsCoordinator:
         schedule: When runs are due.
         environment: How to ask the rest of the system what is true.
         code_commit: Which build is running.
+        refusals: The exception types the caller's planner raises to refuse a
+            run — a strategy declining to decide, for instance. One of them is
+            recorded as a `BLOCKED` run carrying its message, which names its
+            code, and then re-raised for the caller to report. Declared by the
+            caller rather than imported here, so this module stays ignorant of
+            the layers it gates. Nothing else is caught: an unexpected error
+            still surfaces.
     """
 
     root: Any
@@ -276,6 +283,7 @@ class PaperOperationsCoordinator:
     environment: OperationsEnvironment
     arming: ArmingStore
     code_commit: str = ""
+    refusals: tuple[type[Exception], ...] = ()
     _journal: OperationsRunJournal = field(init=False)
     _kill: KillSwitchStore = field(init=False)
     _incidents: IncidentStore = field(init=False)
@@ -767,7 +775,14 @@ class PaperOperationsCoordinator:
             if not inputs
             else ""
         )
-        missing = [row.name for row in inputs if not row.source_fingerprint]
+        absent = [row for row in inputs if not row.source_fingerprint]
+        missing = [row.name for row in absent]
+        # Why each one is missing, where the environment knows: an operator
+        # repairs an unreadable store and reruns a pass for a session with no
+        # snapshot, and one undifferentiated "missing" sends them to guess.
+        reasons = "".join(
+            f" {row.name}: {row.missing_reason}." for row in absent if row.missing_reason
+        )
         checks.append(
             HealthCheck(
                 name="REQUIRED_INPUTS_PRESENT",
@@ -775,8 +790,8 @@ class PaperOperationsCoordinator:
                 state=HealthState.BLOCKED,
                 reason_code=Code.REQUIRED_OPERATIONAL_INPUT_MISSING,
                 detail=(
-                    f"missing: {missing}. A required input has no source; no value is "
-                    "guessed and no other session's input is substituted"
+                    f"missing: {missing}.{reasons} A required input has no source; no "
+                    "value is guessed and no other session's input is substituted"
                     if missing
                     else undeclared
                 ),
@@ -1151,6 +1166,25 @@ class PaperOperationsCoordinator:
                 gate=gate,
                 recovered=resumed,
             )
+        except self.refusals as exc:
+            # A declared refusal is a blocked run, not a crash: it ends in the
+            # existing BLOCKED state with the refusal's own message, so the run
+            # journal says what stopped it. It is then re-raised, because the
+            # caller is the one that reports it to an operator.
+            self._advance(run_id, state, RunState.BLOCKED, str(exc))
+            self._finish(
+                run_id=run_id,
+                slot=slot,
+                mode=mode,
+                status=RunStatus.BLOCKED,
+                health=health,
+                accounting_before=accounting_before,
+                blockers=(str(exc),),
+                planned=planned,
+                gate=gate,
+                recovered=resumed,
+            )
+            raise
         finally:
             if lease_held:
                 self._leases.release(run_id=run_id, clock=self.clock)

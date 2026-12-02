@@ -475,7 +475,10 @@ class AlphaTraderPaperOperationsEnvironment:
         digested with the bundle's own fingerprint, so what the gate checked is
         what the decision would read. Nothing here is defaulted: a reader that
         is absent, refuses or returns no rows yields an input with no source,
-        which `REQUIRED_INPUTS_PRESENT` blocks on.
+        which `REQUIRED_INPUTS_PRESENT` blocks on. The input says which, because
+        each needs a different repair: no reader is a composition fault, an
+        unreadable store needs its database fixed, and a session with no
+        snapshot needs its daily pass run.
 
         Returns:
             The input. `as_of` is the session the stored rows describe — every
@@ -484,25 +487,70 @@ class AlphaTraderPaperOperationsEnvironment:
             involved.
         """
         from stock_screener.paper_operations import OperationalInput, SessionFreshnessPolicy
+        from stock_screener.strategies import Code as StrategyCode
+        from stock_screener.strategies import StrategyError
 
         name = "compounder_score_cross_section"
         session = str(getattr(self.slot, "session", ""))
         policy = SessionFreshnessPolicy(name=name, session=session)
-        as_of = ""
-        fingerprint = ""
-        if self.bundle_for is not None:
-            try:
-                bundle = self.bundle_for(session)
-            except Exception:
-                # A refusal (no snapshot for the session) and an unreadable
-                # store are the same fact to this gate: the input is absent.
-                bundle = None
-            if bundle is not None and bundle.records:
-                dates = {str(bundle.as_of)} | {str(row.score_date) for row in bundle.records}
-                as_of = ",".join(sorted(dates))
-                fingerprint = str(bundle.fingerprint())
+        no_snapshot = (
+            f"the score store holds no snapshot for session {session}; run the daily "
+            "pass for that session, then rerun"
+        )
+        if self.bundle_for is None:
+            return OperationalInput(
+                name=name,
+                as_of="",
+                source_fingerprint="",
+                policy=policy,
+                missing_reason=(
+                    "no score reader was composed for this run, so the stored "
+                    "cross-section was never read; the composition is at fault, not "
+                    "the data"
+                ),
+            )
+        try:
+            bundle = self.bundle_for(session)
+        except StrategyError as exc:
+            if exc.code != StrategyCode.STRATEGY_INPUT_INCOMPLETE:
+                return OperationalInput(
+                    name=name,
+                    as_of="",
+                    source_fingerprint="",
+                    policy=policy,
+                    missing_reason=(
+                        f"the score store could not be read as a cross-section "
+                        f"[{exc.code}]; the stored data is not usable as it stands"
+                    ),
+                )
+            bundle = None
+        except Exception as exc:
+            # The exception's type, never its message: a database error can
+            # carry a connection string.
+            return OperationalInput(
+                name=name,
+                as_of="",
+                source_fingerprint="",
+                policy=policy,
+                missing_reason=(
+                    f"the score store could not be read ({type(exc).__name__}); repair "
+                    "access to the database, then rerun"
+                ),
+            )
+        if bundle is None or not bundle.records:
+            return OperationalInput(
+                name=name,
+                as_of="",
+                source_fingerprint="",
+                policy=policy,
+                missing_reason=no_snapshot,
+            )
+        dates = {str(bundle.as_of)} | {str(row.score_date) for row in bundle.records}
         return OperationalInput(
-            name=name, as_of=as_of, source_fingerprint=fingerprint, policy=policy
+            name=name,
+            as_of=",".join(sorted(dates)),
+            source_fingerprint=str(bundle.fingerprint()),
+            policy=policy,
         )
 
     def accounting_state_fingerprint(self) -> str:
