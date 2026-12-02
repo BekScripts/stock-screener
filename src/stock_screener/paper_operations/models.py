@@ -32,6 +32,7 @@ __all__ = [
     "OperationsMode",
     "RunState",
     "RunStatus",
+    "SessionFreshnessPolicy",
     "require_run_transition",
 ]
 
@@ -319,21 +320,69 @@ class FreshnessPolicy:
 
 
 @dataclass(frozen=True)
+class SessionFreshnessPolicy:
+    """An input that is fresh for exactly one market session and no other.
+
+    Some inputs are not "recent enough" or "too old" — they either describe the
+    session being run or they do not. The score cross-section a decision reads
+    is one: the decision for 2026-12-31 reads that day's snapshot, and one from
+    2026-12-30 is not slightly stale, it is a different decision's input. A
+    `FreshnessPolicy` would have to express that as a number of seconds, and
+    every such number is a window nobody approved. This states the rule itself.
+
+    Attributes:
+        name: What the policy governs.
+        session: The market session, ISO date, the input must describe.
+    """
+
+    name: str
+    session: str
+
+    def __post_init__(self) -> None:
+        """Refuse a policy that names no session.
+
+        Raises:
+            OperationsError: `INVALID_FRESHNESS_POLICY` if the session is blank.
+                A blank session would match an input whose `as_of` is also
+                blank — which is exactly what a missing input looks like.
+        """
+        if not self.session:
+            raise OperationsError(
+                Code.INVALID_FRESHNESS_POLICY,
+                f"{self.name}: a same-session freshness rule must name the session",
+            )
+
+    def admits(self, as_of: str) -> bool:
+        """Whether an input dated `as_of` describes this session."""
+        return as_of == self.session
+
+    def as_json(self) -> dict[str, Any]:
+        """Return the policy as a JSON-safe mapping."""
+        return {
+            "name": self.name,
+            "session": self.session,
+            "rule": "the input's as_of must be exactly this session",
+        }
+
+
+@dataclass(frozen=True)
 class OperationalInput:
     """One input a run depends on, with its age and provenance declared.
 
     Attributes:
         name: What it is.
-        as_of: When it was good as of, ISO-8601 with an offset. Semantic time
-            from the source, never the operational clock.
-        source_fingerprint: What produced it.
-        policy: How old it may be.
+        as_of: When it was good as of. ISO-8601 with an offset under a
+            `FreshnessPolicy`; the market session it describes, an ISO date,
+            under a `SessionFreshnessPolicy`. Semantic time from the source,
+            never the operational clock.
+        source_fingerprint: What produced it. Empty when it could not be read.
+        policy: How old it may be, or which session it must describe.
     """
 
     name: str
     as_of: str
     source_fingerprint: str
-    policy: FreshnessPolicy
+    policy: FreshnessPolicy | SessionFreshnessPolicy
 
     def age_seconds(self, now: str) -> float:
         """How old this input is at a given instant.
@@ -358,8 +407,12 @@ class OperationalInput:
 
         Returns:
             True when the age is at or under the limit. An input from the future
-            is not fresh: it cannot be trusted to describe the present.
+            is not fresh: it cannot be trusted to describe the present. Under a
+            `SessionFreshnessPolicy`, true only when the input describes that
+            session; the instant is irrelevant there.
         """
+        if isinstance(self.policy, SessionFreshnessPolicy):
+            return self.policy.admits(self.as_of)
         age = self.age_seconds(now)
         return 0 <= age <= self.policy.max_age_seconds
 
@@ -376,6 +429,12 @@ class OperationalInput:
         """
         if self.is_fresh(now):
             return
+        if isinstance(self.policy, SessionFreshnessPolicy):
+            raise OperationsError(
+                Code.STALE_OPERATIONAL_INPUT,
+                f"{self.name} describes {self.as_of or 'nothing'!r}, not the session "
+                f"{self.policy.session!r}. No other session's input is substituted",
+            )
         age = self.age_seconds(now)
         detail = (
             f"claims an as_of {abs(age):.0f}s in the future"

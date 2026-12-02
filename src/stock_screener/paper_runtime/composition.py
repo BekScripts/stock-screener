@@ -367,8 +367,17 @@ def compose_operations(
     # declaration.
     venue_binding = _declared_binding(run.binding, mapping, binding=binding, capability=capability)
     adapter = AlpacaPaperAdapter(transport=run.transport, binding=venue_binding, mapping=mapping)
+    # The slot and the reader go to the environment as well as the planner: a
+    # decision slot declares its session's cross-section as a required input,
+    # so the coordinator refuses a decision with nothing to read before the
+    # strategy is asked, rather than passing a gate over an empty list.
     environment = AlphaTraderPaperOperationsEnvironment(
-        root=root, binding=binding, adapter=adapter, mapping=mapping
+        root=root,
+        binding=binding,
+        adapter=adapter,
+        mapping=mapping,
+        slot=slot,
+        bundle_for=bundle_for,
     )
     environment.require_generations()
 

@@ -95,6 +95,7 @@ from .models import (
     OperationsMode,
     RunState,
     RunStatus,
+    SessionFreshnessPolicy,
     require_run_transition,
 )
 from .persistence import (
@@ -223,6 +224,7 @@ __all__ = [
     "RunState",
     "RunStatus",
     "ScheduledSlot",
+    "SessionFreshnessPolicy",
     "SoakState",
     "SoakStore",
     "SoakVerdict",

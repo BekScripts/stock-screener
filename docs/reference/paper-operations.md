@@ -338,6 +338,40 @@ it.
 | `STRATEGY_EXECUTION` | next session, 09:35 ET | yes, under every gate |
 | `SESSION_OBSERVATION` | any other session, 12:00 ET | no |
 
+### A decision run declares the cross-section it reads (P1-T2)
+
+`REQUIRED_INPUTS_PRESENT` and `REQUIRED_INPUTS_FRESH` used to pass over an empty
+list in production, because nothing gave the runtime a score date. Now
+`compose_operations` hands the environment the slot and the same `bundle_for`
+reader the strategy is given, and a `STRATEGY_DECISION` slot declares one
+required input:
+
+| Field | Value |
+| --- | --- |
+| `name` | `compounder_score_cross_section` |
+| `as_of` | the session the stored rows describe (every date they carry, joined, if they disagree) |
+| `source_fingerprint` | the bundle's own `fingerprint()` over the stored rows; empty when nothing could be read |
+| `policy` | `SessionFreshnessPolicy`: fresh only when `as_of` is exactly the slot's session |
+
+| Case | Gate result |
+| --- | --- |
+| no snapshot for the session, no reader, or the reader fails | `REQUIRED_INPUTS_PRESENT` blocks with `REQUIRED_OPERATIONAL_INPUT_MISSING` |
+| the cross-section belongs to another session | `REQUIRED_INPUTS_FRESH` blocks with `STALE_OPERATIONAL_INPUT` |
+| the session's snapshot is stored | both pass; the run report records the input |
+
+Freshness here is a property of the session, not a number of seconds. A seconds
+window would be a limit nobody approved, so the rule is stated directly. The
+`INPUTS_FROZEN` journal record keeps `max_age_seconds: null` and a
+`required_session` for this input. Records for seconds-bounded inputs are
+unchanged.
+
+Observation and execution runs declare no inputs and behave as they did before.
+Their health record now says `no inputs are required for <purpose>` instead of
+passing with no explanation. In `EXTERNAL_PAPER` a blocked input gate stops the
+run before the planner, so the strategy is never asked. In `OBSERVE_ONLY` the
+coordinator does not stop on health, so the strategy's own `load_bundle` check
+remains what refuses a decision with no snapshot.
+
 ### Risk reduces; risk never expands
 
 A strategy expresses desired exposure, risk decides permitted exposure, and
