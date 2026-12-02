@@ -63,6 +63,7 @@ nav:
           - "P1-T5 Durable order record": reference/plan/phase-1/P1-T5-durable-order-record.md
           - "P1-T6 Scheduler kit": reference/plan/phase-1/P1-T6-scheduler-kit.md
           - "P1-T7 Operator runbook": reference/plan/phase-1/P1-T7-operator-runbook.md
+          - "P1-T8 End-to-end cycle test": reference/plan/phase-1/P1-T8-end-to-end-cycle-test.md
           - Phase 2 — Install and rehearse: reference/plan/phase-2.md
           - Phase 3 — The first paper cycle: reference/plan/phase-3.md
           - "P3-T3 Monthly report": reference/plan/phase-3/P3-T3-monthly-report.md

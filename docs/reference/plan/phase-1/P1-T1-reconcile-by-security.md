@@ -20,11 +20,15 @@ book, the broker's positions and the broker's open orders. A run may submit
 only when that reconciliation is clean (`may_execute`).
 
 `AlphaTraderPaperOperationsEnvironment.reconcile` decides whether each broker
-position is explained by the book by looking its **ticker** up among the book's
-position **keys**. The book keys positions by durable identity, a
-`("COMPANY", n)` tuple, so the lookup can never succeed. On 2026-12-01 a probe
-with one position held on both sides returned `BREAKS_BLOCKING` and
-`may_execute: False`.
+position is explained by the book. It reads the book as `ledger.state`, but a
+`PortfolioLedger` has no `state` (a state comes only from replaying the
+ledger), so the book side is always empty. Even when replayed, the book is
+keyed by durable identity, a `("COMPANY", n)` tuple, which a ticker lookup can
+never match. On 2026-12-01 a probe with one position held on both sides
+returned `BREAKS_BLOCKING` and `may_execute: False`.
+
+*Corrected after implementation: the original version of this file blamed only
+the ticker lookup; the implementing agent found the missing `state` first.*
 
 So the morning after the first real fill, every holding looks unexplained and
 the runtime halts itself. The method also never compares quantities: a book
