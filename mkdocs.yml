@@ -68,6 +68,7 @@ nav:
               - "P1-T8 End-to-end cycle test": reference/plan/phase-1/P1-T8-end-to-end-cycle-test.md
               - "P1-T9 run-due refusals": reference/plan/phase-1/P1-T9-run-due-refusals.md
               - "P1-T10 Admit every fill in order": reference/plan/phase-1/P1-T10-admit-every-fill-in-order.md
+              - "P1-T11 Deployment grant": reference/plan/phase-1/P1-T11-draft-the-deployment-grant.md
           - Phase 2 — Install and rehearse:
               - Overview: reference/plan/phase-2/index.md
               - "P2-T1 Choose the machine": reference/plan/phase-2/P2-T1-choose-the-machine.md

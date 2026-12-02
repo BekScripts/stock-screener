@@ -9,7 +9,15 @@ title: P2-T3 — Stage, review and approve the deployment
 | --- | --- |
 | **Phase** | 2 — Install and rehearse |
 | **Executor** | owner + orchestrator |
-| **Depends on** | P1-T3 |
+| **Depends on** | P1-T3, P1-T11 |
+
+**Decide first which score date to stage from.** `deployment-plan` defaults
+`--universe-as-of` to the reviewed universe's own date (2026-08-26). That gives a
+like-for-like diff, in which only the venue moved, but a universe built from
+August scores omits every company scored since. The orchestrator recommends
+staging twice: once with the default, to see what the venue changed, and once
+with `--universe-as-of` set to the latest scored session, which is the one to
+approve.
 
 1. Run the P1-T3 command against the paper account (read-only):
 
@@ -27,5 +35,18 @@ title: P2-T3 — Stage, review and approve the deployment
 4. **You approve** the mapping and universe, and confirm the paper risk limits
    in `paper-risk-policy-v2.json` still stand. This is an owner decision; the
    orchestrator cannot make it.
+5. **You issue the grant for that universe** with the P1-T11 command, under
+   your name. `REVIEW.md` will have said the reviewed grant does not cover the
+   staged universe: that is expected every time, because the universe
+   fingerprint includes when the venue was read, and a grant names one exact
+   universe. Without the new grant, `deployment-install` refuses.
 
-**Done when** you have said "approved" for that staging directory.
+   ```bash
+   uv run stock-screener paper-ops deployment-grant --staging ~/alphatrader-staging/2026-12 --approved-by "Aziz"
+   uv run stock-screener paper-ops deployment-grant --staging ~/alphatrader-staging/2026-12 --approved-by "Aziz" --confirm
+   ```
+
+6. Send the orchestrator the updated `REVIEW.md` and `MANIFEST.json`.
+
+**Done when** you have said "approved" for that staging directory and its grant
+is written.

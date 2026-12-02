@@ -48,7 +48,12 @@ orchestrator revises this task before it starts.
      operator config file, `OBSERVE_ONLY` when the file is absent;
    - writes one dated log file per day under a configurable directory;
    - exits non-zero when any step fails, and raises a macOS notification on
-     failure (`osascript`), so the owner sees it.
+     failure (`osascript`), so the owner sees it;
+   - treats `run-due` exiting 1 with a `BLOCKED: <code>: …` or `STOPPED: …`
+     line (P1-T9) as **blocked, not failed to start**: it is never retried in
+     the same tick, the notification names the code, and the run journal is
+     where the owner looks next. Retrying a refused run would only repeat the
+     refusal, and retrying a decision run could race the next one.
 2. **launchd job templates** under `scripts/launchd/`: one `StartCalendarInterval`
    job per slot time, plus one for the month-end refresh if you keep it
    separate. Use placeholders for paths, and add a small installer step in the
