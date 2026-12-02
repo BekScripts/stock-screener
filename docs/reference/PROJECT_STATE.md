@@ -97,6 +97,9 @@ detail in [known limitations](state/known-limitations.md) and
   momentum tilt.
 - **Simple costs.** A flat 10 bps per side; no spread, market impact or
   capacity.
+- **Not the strategy that will trade.** The paper account runs V2, which ranks
+  only companies the broker trades in fractional shares. Every backtest ran V1
+  over all eligible companies (evidence task E-T6).
 - **One block lost.** The validation block trails SPY by about 7 percentage
   points in the quarterly variants.
 
