@@ -44,11 +44,12 @@ The full list, in order and with owners, is milestone M1 of the
 **Three defects found by running the system on 2026-12-01**, which would stop
 the first cycle even with every operator step done:
 
-1. **The reconciliation cannot match a held position.** It looks up the
-   broker's ticker among book keys that are `("COMPANY", n)` tuples. With one
+1. **The reconciliation cannot match a held position.** It reads the book as
+   `ledger.state`, which does not exist, so the book is always empty; and a
+   ticker lookup could not match its `("COMPANY", n)` keys anyway. With one
    position held on both sides it reports `BREAKS_BLOCKING`, so the runtime
    would halt itself the morning after its first fill. It also never compares
-   quantities.
+   quantities. Fix in review: P1-T1, PR #27.
 2. **No operator command installs the deployment.** The rebind and the six
    artefact writers are tested but only callable from Python.
 3. **The required-inputs gate passes on an empty list.** Production never gives
@@ -58,6 +59,11 @@ the first cycle even with every operator step done:
 **One gap in verification:** orders and fills are not recorded durably, so the
 reconciliation cannot compare the journal (`NOT_AVAILABLE`). It does not block
 a run.
+
+**Found in review on 2026-12-02:** the ledger is replayed under different
+accounting versions on the same path (V1 in the runtime's submission authority,
+V2 in the execution engine), and the version is part of the state fingerprint.
+No test runs a whole cycle through the production wiring. Both are P1-T8.
 
 **Owner steps:** choose the machine that runs at 16:00 and 09:35 ET, approve the
 refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
