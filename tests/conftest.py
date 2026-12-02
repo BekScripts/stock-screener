@@ -1139,6 +1139,10 @@ class PaperRuntimeRoot:
         )
 
 
+#: The sessions the default paper runtime's calendar holds.
+PAPER_SESSIONS: tuple[str, ...] = ("2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02")
+
+
 @pytest.fixture
 def paper_runtime(tmp_path: Path) -> PaperRuntimeRoot:
     """Bootstrap and arm a paper operations root.
@@ -1146,6 +1150,37 @@ def paper_runtime(tmp_path: Path) -> PaperRuntimeRoot:
     Arming here is a *test* root's own control state, written through the real
     `ArmingStore`. The repository's real control state is untouched and stays
     fail closed; nothing in this fixture reaches it.
+    """
+    return bootstrap_paper_runtime(tmp_path, sessions=PAPER_SESSIONS, calendar_name="P2_3_1D")
+
+
+@pytest.fixture
+def paper_cycle_runtime(tmp_path: Path) -> PaperRuntimeRoot:
+    """A bootstrapped, armed paper root whose calendar reaches past the execution.
+
+    The same root as `paper_runtime`, with two more sessions so a test can
+    drive a whole monthly cycle: the month-end decision on 2026-10-30, its
+    execution on 2026-11-02, and the reconciliation on 2026-11-03. The calendar
+    runs to 2026-11-04 because its last session in a month is that month's
+    decision session; ending on 2026-11-03 would make it one.
+    """
+    return bootstrap_paper_runtime(
+        tmp_path, sessions=(*PAPER_SESSIONS, "2026-11-03", "2026-11-04"), calendar_name="P1_T8"
+    )
+
+
+def bootstrap_paper_runtime(
+    tmp_path: Path, *, sessions: tuple[str, ...], calendar_name: str
+) -> PaperRuntimeRoot:
+    """Bootstrap and arm a paper operations root over a given calendar.
+
+    Args:
+        tmp_path: The test's temporary directory; the root is created under it.
+        sessions: The market sessions the calendar holds.
+        calendar_name: The calendar's name, part of its fingerprint.
+
+    Returns:
+        The bootstrapped, armed root.
     """
     from stock_screener.execution import ExecutionCalendar
     from stock_screener.execution.external import (
@@ -1165,9 +1200,7 @@ def paper_runtime(tmp_path: Path) -> PaperRuntimeRoot:
     from stock_screener.strategies import CompounderMonthlyStrategy
 
     root = tmp_path / ".operations"
-    calendar = ExecutionCalendar(
-        sessions=("2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02"), name="P2_3_1D"
-    )
+    calendar = ExecutionCalendar(sessions=sessions, name=calendar_name)
     schedule = StrategyOperationsSchedule(
         schedule_id="ALPHATRADER_PAPER_V1_1", timezone="America/New_York", calendar=calendar
     )

@@ -321,6 +321,38 @@ none has been authored. Both commands print the new counts, and
 `runtime/reconciliations/`. Cash and the execution journal are not compared
 here.
 
+### One accounting version on the runtime path (P1-T8)
+
+`replay` defaults to `PORTFOLIO_ACCOUNTING_V1`, and `state_fingerprint` covers
+the version, so one ledger has a different fingerprint under V1 and V2. Every
+ledger replay under `paper_runtime/` now passes the binding's
+`accounting_engine_version` (which the binding requires to be V2):
+
+| Replay | Where | Used for |
+| --- | --- | --- |
+| The book the plan is sized and bound against | `RuntimeSubmissionAuthority._open_book` | the plan's `book.accounting_state_fingerprint` |
+| The book just before the first order | `RuntimeSubmissionAuthority._require_no_drift` | the `STATE_DRIFT_SINCE_APPROVAL` comparison |
+| The book reconciled against the venue | `AlphaTraderPaperOperationsEnvironment._accounting_state` | `reconcile` |
+
+Before this, the submission authority replayed under the default. A plan was
+labelled V2 but bound to a V1 fingerprint, while fill admission and the
+execution engine replay under V2. The drift check compared two V1 digests, so it
+never misfired, but the plan's label and digest described different books.
+`tests/unit/test_p1_t8_replay_version.py` reads the package source and fails on
+any `replay(...)` call under `paper_runtime/` that does not pass the binding's
+version.
+
+`tests/integration/test_p1_t8_end_to_end_cycle.py` runs one monthly cycle
+through `compose_operations` and the real coordinator, against a temporary root,
+an in-memory score store and a scripted paper venue, with sockets disabled:
+
+1. 2026-10-30 at 16:00 ET: the decision is recorded and nothing is submitted.
+2. 2026-11-02 at 09:35 ET: three orders are submitted. One fills in two
+   executions and one fills only half, and every execution is admitted to the
+   book.
+3. 2026-11-03 at 12:00 ET: the observation reconciles `RECONCILED`, with three
+   positions compared and no breaks.
+
 ### Decision and execution are different events
 
 `PAPER_OPERATIONS_SCHEDULE_V1_1` adds purpose-tagged slots beside V1 rather than
