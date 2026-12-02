@@ -485,6 +485,28 @@ with sockets disabled, and in `tests/unit/test_p1_t10_settlement.py`.
 | `test_p1_t8_end_to_end_cycle.py::test_a_submitted_decision_is_not_recorded_as_a_missed_execution` | an execution whose orders reached the venue is not recorded as missed |
 | `test_p1_t10_settlement.py::test_fills_are_ordered_by_instant_not_by_spelling` | the admission order compares instants, not timestamp strings |
 
+P1-T3 (added 2026-12-02, after this page was moved) pins
+`PAPER_DEPLOYMENT_STAGING_V1` in `tests/integration/test_p1_t3_deployment_plan.py`.
+These tests drive the real `paper-ops deployment-plan` against a bootstrapped
+temporary root, a temporary score store and a scripted paper venue.
+
+| Test | Protects |
+| --- | --- |
+| `test_each_staged_artefact_is_accepted_by_its_reader` | every staged artefact is read by its own `read_*` function at the manifest's fingerprint |
+| `test_the_runtime_root_is_byte_identical_after_the_plan` | staging writes nothing to the operations root |
+| `test_the_plan_makes_only_two_reads_and_no_mutation` | the venue sees one account read and one asset list, nothing else |
+| `test_the_plans_transport_refuses_a_mutation` | the command's transport has no audit, so it cannot mutate |
+| `test_an_unchanged_venue_reproduces_the_reviewed_mapping` | the mapping is deterministic over the same evidence |
+| `test_a_symbol_the_venue_stopped_returning_is_shown_as_removed` | the `CCO` case appears in the review |
+| `test_a_symbol_the_venue_stopped_returning_moves_both_fingerprints` | a drifted venue cannot reproduce a reviewed fingerprint |
+| `test_a_reviewed_risk_policy_with_an_edited_limit_is_refused` | an edited reviewed policy is never copied |
+| `test_a_reviewed_risk_policy_not_the_approved_one_is_refused` | a self-consistent policy that is not the approved one is never copied |
+| `test_a_reviewed_strategy_authorization_that_was_edited_is_refused` | an edited grant is never copied |
+| `test_a_grant_for_another_universe_is_flagged_in_the_review` | a grant that does not cover the staged universe is called out |
+| `test_a_non_empty_out_is_refused_without_overwrite` | an earlier staging is never overwritten silently |
+| `test_an_out_inside_the_operations_root_is_refused` | staging cannot land in the runtime root |
+| `test_no_run_path_module_imports_the_staging_command` | no run re-derives a universe from the venue |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

@@ -52,6 +52,13 @@ class Code:
             another reason. Nothing of the batch is admitted.
         FILLS_AWAITING_SETTLEMENT: Orders already at the venue have not settled
             into the book, so no new plan is sized against it.
+        DEPLOYMENT_STAGING_REFUSED: A deployment could not be staged where it
+            was asked to be, or from the evidence available.
+        DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH: A reviewed artefact does not
+            digest to the fingerprint it records, or to the one the code
+            expects. It is refused, never copied.
+        DEPLOYMENT_VENUE_UNREADABLE: The venue's instrument list could not be
+            read, so no mapping can be built from it.
     """
 
     RUNTIME_NOT_BOUND = "RUNTIME_NOT_BOUND"
@@ -104,6 +111,9 @@ class Code:
     FILL_ADMISSION_WOULD_REGRESS = "FILL_ADMISSION_WOULD_REGRESS"
     FILL_ADMISSION_REFUSED = "FILL_ADMISSION_REFUSED"
     FILLS_AWAITING_SETTLEMENT = "FILLS_AWAITING_SETTLEMENT"
+    DEPLOYMENT_STAGING_REFUSED = "DEPLOYMENT_STAGING_REFUSED"
+    DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH = "DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH"
+    DEPLOYMENT_VENUE_UNREADABLE = "DEPLOYMENT_VENUE_UNREADABLE"
 
 
 class RuntimeBindingError(RuntimeError):
