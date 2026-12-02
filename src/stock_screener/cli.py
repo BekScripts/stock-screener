@@ -9602,6 +9602,113 @@ def _runtime_bundle_reader(settings: Settings) -> Any:
     return read
 
 
+@paper_ops_app.command("deployment-plan")
+def paper_ops_deployment_plan_command(
+    out: Annotated[
+        Path,
+        typer.Option(
+            "--out",
+            help="The staging directory to write. Never inside the operations root.",
+        ),
+    ],
+    overwrite: Annotated[
+        bool,
+        typer.Option("--overwrite", help="Write into a non-empty --out."),
+    ] = False,
+    universe_as_of: Annotated[
+        str,
+        typer.Option(
+            "--universe-as-of",
+            help="The score cross-section to map, YYYY-MM-DD. Defaults to the "
+            "reviewed universe's own date, so the diff compares like with like.",
+        ),
+    ] = "",
+    reviewed_dir: Annotated[
+        Path,
+        typer.Option(
+            "--reviewed-dir",
+            help="The last reviewed deployment artefacts.",
+        ),
+    ] = Path("docs/reference/deployment"),
+) -> None:
+    """Stage every operator artefact for review. Writes nothing to the runtime.
+
+    Reads the runtime's active binding, the stored score cross-section, and the
+    paper venue — one account read and one instrument list, over a transport
+    with no request audit, which refuses any mutation. Builds the six operator
+    artefacts with the existing builders, copies the reviewed risk policy and
+    strategy authorisation after checking their fingerprints, and writes them
+    with a MANIFEST.json and a REVIEW.md to --out. Approves nothing and installs
+    nothing.
+    """
+    import json as _json
+    from datetime import date
+
+    from stock_screener.execution.external import AlpacaPaperAdapter, AlpacaPaperPreflightRun
+    from stock_screener.paper_operations import SystemClock
+    from stock_screener.paper_runtime import RuntimeBindingError
+    from stock_screener.paper_runtime.deployment_plan import (
+        REVIEWED_DEPLOYMENT_UNIVERSE,
+        preflight_staging,
+        read_venue,
+        score_identities,
+        stage_deployment,
+    )
+
+    settings = _bootstrap()
+    root = _operations_root()
+    now = SystemClock().iso()
+    try:
+        # Local refusals first: an unbound root or an unusable --out costs no
+        # venue read and no database query.
+        preflight_staging(root=root, out=out, overwrite=overwrite)
+        as_of = universe_as_of
+        if not as_of:
+            reviewed = reviewed_dir / REVIEWED_DEPLOYMENT_UNIVERSE
+            if not reviewed.exists():
+                typer.echo(
+                    f"STOPPED: {reviewed} does not exist, so there is no reviewed date "
+                    "to default to. Pass --universe-as-of or --reviewed-dir"
+                )
+                raise typer.Exit(code=1)
+            as_of = str(_json.loads(reviewed.read_text(encoding="utf-8"))["source_universe_as_of"])
+        with _database(settings) as factory, session_scope(factory) as db:
+            identities = score_identities(db, as_of=date.fromisoformat(as_of))
+        # No request audit: the transport refuses every mutation without one,
+        # so this command cannot place, change or cancel anything.
+        run = AlpacaPaperPreflightRun.from_settings(settings, store_root=root / "submissions")
+        try:
+            adapter = AlpacaPaperAdapter(
+                transport=run.transport, binding=run.binding, mapping=run.mapping
+            )
+            venue = read_venue(adapter, now=now)
+        finally:
+            run.close()
+        staged = stage_deployment(
+            root=root,
+            out=out,
+            venue=venue,
+            identities=identities,
+            universe_as_of=as_of,
+            reviewed_dir=reviewed_dir,
+            code_commit=_git_commit(),
+            now=now,
+            overwrite=overwrite,
+        )
+    except (RuntimeBindingError, ExecutionError) as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
+
+    typer.echo("")
+    for row in staged.manifest["files"]:
+        typer.echo(f"  {row['path']:<40} {row['fingerprint'][:16]}…")
+    typer.echo("")
+    typer.echo(f"  manifest : {out / 'MANIFEST.json'}")
+    typer.echo(f"  review   : {out / 'REVIEW.md'}")
+    typer.echo("")
+    typer.echo("  STAGED FOR REVIEW. Nothing was approved, installed or sent to the venue.")
+
+
 @paper_ops_app.command("runtime-status")
 def paper_ops_runtime_status_command() -> None:
     """Show the deployed runtime's bindings and where its strategy has got to.
