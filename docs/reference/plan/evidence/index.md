@@ -60,9 +60,26 @@ with labels as of each date where they are available.
 Replace the flat 10 bps per side with a cost that includes an estimated bid-ask
 spread by liquidity bucket, and report how the result changes.
 
+## E-T6 — Backtest the strategy that will actually trade (agent, draft)
+
+The paper account runs `ALPHATRADER_COMPOUNDER_MONTHLY_V2`, not V1. V2 ranks
+only the companies in the deployment universe: those the venue trades in
+fractional shares, 1,821 in the last reviewed universe. Every recorded backtest
+(R1.0–R1.6) ran V1 over all eligible companies. So no evidence yet describes
+the strategy the account will hold.
+
+Rerun the R1 monthly baseline with V2's population: the intersection of V1's
+eligibility with the deployment universe, then the top decile of that. Report
+it beside the V1 result over the same dates.
+
+Known limit, to be stated in the result: the deployment universe is *today's*
+venue capability. Applying it to past dates leaves out companies that were
+tradable then and are delisted now, which flatters the result. The task should
+measure how many past selections that affects.
+
 ## E-T5 — The verdict (orchestrator)
 
-After E-T1 to E-T4 and three months of paper results (Phase 4), a short
+After E-T1 to E-T4, E-T6 and three months of paper results (Phase 4), a short
 written verdict: the evidence **supports** the strategy, **does not support**
 it, or **cannot tell yet**, with the numbers behind it. It is the main input to
 the owner's money decision in Phase 5.

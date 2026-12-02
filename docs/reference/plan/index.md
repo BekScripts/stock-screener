@@ -83,7 +83,8 @@ engineering, decides whether real money is ever justified. Details:
 | E-T2 | Style benchmarks: growth, momentum, size-weighted | agent | — | draft |
 | E-T3 | How much the result depends on today's sector labels | agent | — | draft |
 | E-T4 | A cost model with the bid-ask spread | agent | — | draft |
-| E-T5 | The written verdict: supports, does not support, or cannot tell | orchestrator | E-T1–E-T4, P4-T3 | blocked |
+| E-T6 | Backtest V2, the strategy that will actually trade (fractionable universe only) | agent | — | draft |
+| E-T5 | The written verdict: supports, does not support, or cannot tell | orchestrator | E-T1–E-T4, E-T6, P4-T3 | blocked |
 
 ## Phase 5 — The money decision
 
