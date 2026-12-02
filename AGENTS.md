@@ -13,6 +13,14 @@ If a skill and this file disagree, the skill wins — it is more specific.
 
 If you are about to do something no skill covers, say so before proceeding.
 
+## Assigned a plan task?
+
+If you were started to implement a task ID such as `P1-T1`, read
+`docs/reference/plan/protocol.md` first and follow it exactly. Your task file is
+in `docs/reference/plan/`. It tells you the branch, the scope, the acceptance
+criteria and when to stop and report instead of guessing. You open one PR and
+never merge it.
+
 ## The checkpoint
 
 `docs/reference/PROJECT_STATE.md` is the one-page record of what this project
@@ -483,6 +491,8 @@ When reviewing a PR:
   state transition, broker mutation, credential change, or live-trading boundary
   by silently choosing on the user's behalf. Escalate it.
 - Any future automated review may request code changes, but it never merges a PR.
+  The one exception is the orchestrator delegation described in
+  `docs/reference/plan/protocol.md`, granted by the owner.
 
 For portfolio, execution, paper-trading, or soak code when those subsystems are
 present, also protect these boundaries:

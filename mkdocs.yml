@@ -53,6 +53,20 @@ nav:
       - reference/index.md
       - Project state: reference/PROJECT_STATE.md
       - Roadmap: reference/roadmap.md
+      - Plan:
+          - Plan: reference/plan/index.md
+          - Task protocol: reference/plan/protocol.md
+          - "P1-T1 Reconcile by security": reference/plan/phase-1/P1-T1-reconcile-by-security.md
+          - "P1-T2 Required-inputs gate": reference/plan/phase-1/P1-T2-required-inputs-gate.md
+          - "P1-T3 Deployment plan command": reference/plan/phase-1/P1-T3-deployment-plan-command.md
+          - "P1-T4 Deployment install command": reference/plan/phase-1/P1-T4-deployment-install-command.md
+          - "P1-T5 Durable order record": reference/plan/phase-1/P1-T5-durable-order-record.md
+          - "P1-T6 Scheduler kit": reference/plan/phase-1/P1-T6-scheduler-kit.md
+          - "P1-T7 Operator runbook": reference/plan/phase-1/P1-T7-operator-runbook.md
+          - Phase 2 — Install and rehearse: reference/plan/phase-2.md
+          - Phase 3 — The first paper cycle: reference/plan/phase-3.md
+          - "P3-T3 Monthly report": reference/plan/phase-3/P3-T3-monthly-report.md
+          - Evidence track: reference/plan/evidence.md
       - Phase log: reference/state/phase-log.md
       - Frozen decisions: reference/state/frozen-decisions.md
       - Known limitations: reference/state/known-limitations.md
