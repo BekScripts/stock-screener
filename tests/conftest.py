@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, Self
@@ -232,6 +233,30 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in _SETTINGS_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def restored_root_logging() -> Iterator[None]:
+    """Give every test the root logger it started with.
+
+    A CLI command run through `CliRunner` calls `configure_logging`, whose
+    `basicConfig(force=True)` installs a root handler bound to the runner's
+    captured stream. The runner closes that stream when the command returns,
+    but the handler stays on the root logger. The next test that logs, such as
+    an httpx request line, then writes to a closed stream, and logging prints
+    "--- Logging error --- Traceback" into whatever is capturing at the time.
+    A test that asserts its command printed no traceback then fails, depending
+    only on which test ran before it.
+    """
+    root = logging.getLogger()
+    handlers = list(root.handlers)
+    level = root.level
+    yield
+    for handler in root.handlers:
+        if handler not in handlers:
+            handler.close()
+    root.handlers[:] = handlers
+    root.setLevel(level)
 
 
 @pytest.fixture
