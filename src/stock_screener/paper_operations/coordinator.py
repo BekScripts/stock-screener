@@ -37,7 +37,7 @@ from .health import HealthCheck, HealthState, PaperOperationsHealthReport
 from .incidents import IncidentSeverity, IncidentStore
 from .kill_switch import KillState, KillSwitchStore
 from .leases import RunLeaseStore
-from .models import OperationsMode, RunState, RunStatus
+from .models import OperationsMode, RunState, RunStatus, SessionFreshnessPolicy
 from .reports import PaperOperationsRunReport, paper_operations_manifest
 from .run_journal import OperationsRunJournal, RunEventType
 
@@ -757,13 +757,29 @@ class PaperOperationsCoordinator:
                 )
 
         inputs = self.environment.required_inputs()
+        # An empty declaration passes both input checks — observation and
+        # execution read no input that has a freshness — but it says so. A bare
+        # pass over nothing is indistinguishable from a pass over evidence, and
+        # missing safety evidence must never read as a clean result.
+        undeclared = (
+            f"no inputs are required for {self._purpose_at(now)}; nothing was declared, "
+            "so nothing was checked"
+            if not inputs
+            else ""
+        )
+        missing = [row.name for row in inputs if not row.source_fingerprint]
         checks.append(
             HealthCheck(
                 name="REQUIRED_INPUTS_PRESENT",
-                passed=all(row.source_fingerprint for row in inputs),
+                passed=not missing,
                 state=HealthState.BLOCKED,
                 reason_code=Code.REQUIRED_OPERATIONAL_INPUT_MISSING,
-                detail="a required input has no source; no value is guessed",
+                detail=(
+                    f"missing: {missing}. A required input has no source; no value is "
+                    "guessed and no other session's input is substituted"
+                    if missing
+                    else undeclared
+                ),
             )
         )
         stale = [row.name for row in inputs if not row.is_fresh(now)]
@@ -777,7 +793,7 @@ class PaperOperationsCoordinator:
                     f"stale: {stale}. An input existing is not evidence that it still "
                     "describes the market"
                     if stale
-                    else ""
+                    else undeclared
                 ),
             )
         )
@@ -835,17 +851,7 @@ class PaperOperationsCoordinator:
                 evidence=(("inputs", "UNREADABLE"),),
             )
             return
-        sources: list[dict[str, Any]] = [
-            {
-                "name": row.name,
-                "as_of": row.as_of,
-                "source_fingerprint": row.source_fingerprint,
-                "max_age_seconds": row.policy.max_age_seconds,
-                "fresh": bool(row.is_fresh(now)),
-                "present": bool(row.source_fingerprint),
-            }
-            for row in inputs
-        ]
+        sources = [_frozen_source(row, now) for row in inputs]
         body: dict[str, Any] = {"evaluated_at": now, "sources": sources}
         stale = [str(row["name"]) for row in sources if not row["fresh"]]
         missing = [str(row["name"]) for row in sources if not row["present"]]
@@ -864,6 +870,20 @@ class PaperOperationsCoordinator:
                 ("missing_count", str(len(missing))),
             ),
         )
+
+    def _purpose_at(self, now: str) -> str:
+        """Name what the run due at `now` is for, for an operator to read.
+
+        Args:
+            now: The operational instant.
+
+        Returns:
+            The slot's purpose where its schedule tags one, otherwise a plain
+            description. The P2.3 schedule's slots carry no purpose.
+        """
+        slot = self.schedule.slot_for(now)
+        purpose = getattr(slot, "purpose", None)
+        return str(purpose) if purpose else "this run"
 
     def _record_reconciled(self, *, run_id: str, now: str) -> None:
         """Record the three-way reconciliation verdict and persist its report.
@@ -1249,3 +1269,34 @@ class PaperOperationsCoordinator:
             health=health,
             recovered=recovered,
         )
+
+
+def _frozen_source(row: OperationalInput, now: str) -> dict[str, Any]:
+    """Describe one input as the `INPUTS_FROZEN` record holds it.
+
+    A seconds-bounded input is recorded exactly as it always was, so the digest
+    of an existing kind of record does not move. A same-session input has no
+    seconds limit and is not given one: `max_age_seconds` is `None` and the
+    session it had to describe is recorded beside it.
+
+    Args:
+        row: The input.
+        now: The operational instant.
+
+    Returns:
+        The JSON-safe description.
+    """
+    policy = row.policy
+    entry: dict[str, Any] = {
+        "name": row.name,
+        "as_of": row.as_of,
+        "source_fingerprint": row.source_fingerprint,
+        "max_age_seconds": (
+            None if isinstance(policy, SessionFreshnessPolicy) else policy.max_age_seconds
+        ),
+        "fresh": bool(row.is_fresh(now)),
+        "present": bool(row.source_fingerprint),
+    }
+    if isinstance(policy, SessionFreshnessPolicy):
+        entry["required_session"] = policy.session
+    return entry
