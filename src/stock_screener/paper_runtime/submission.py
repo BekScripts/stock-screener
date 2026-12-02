@@ -392,7 +392,13 @@ class RuntimeSubmissionAuthority:
             generation=binding.accounting_generation,
         )
         ledger = store.load_ledger()
-        return store, ledger, accounting.replay(ledger)
+        # Replayed under the binding's version, never the default. The plan
+        # labels its book with this version, the execution engine and fill
+        # admission replay under it, and the version is part of the state
+        # fingerprint: a default (V1) replay here would bind the plan to a
+        # digest of a different book than the one its label names.
+        state = accounting.replay(ledger, accounting_version=binding.accounting_engine_version)
+        return store, ledger, state
 
     def _open_execution_journal(self, binding: PaperOperationsRuntimeBinding) -> tuple[Any, Any]:
         """Open this runtime's execution journal at its bound generation.
@@ -553,7 +559,13 @@ class RuntimeSubmissionAuthority:
         """
         from stock_screener import portfolio_accounting as accounting
 
-        current = accounting.state_fingerprint(accounting.replay(portfolio.load_ledger()))
+        # The same version the plan's fingerprint was taken under, so the two
+        # digests describe the same rules and only a moved book can differ.
+        current = accounting.state_fingerprint(
+            accounting.replay(
+                portfolio.load_ledger(), accounting_version=binding.accounting_engine_version
+            )
+        )
         if current != plan.book.accounting_state_fingerprint:
             raise RuntimeBindingError(
                 Code.STATE_DRIFT_SINCE_APPROVAL,
