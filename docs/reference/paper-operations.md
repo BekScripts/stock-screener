@@ -477,6 +477,21 @@ required input:
 | the cross-section belongs to another session | `REQUIRED_INPUTS_FRESH` blocks with `STALE_OPERATIONAL_INPUT` |
 | the session's snapshot is stored | both pass; the run report records the input |
 
+Since P1-T9 the `REQUIRED_INPUTS_PRESENT` detail also says why the input is
+missing, because each cause needs a different repair. The check's name, code and
+pass/fail are unchanged.
+
+| Cause | Detail names | Operator action |
+| --- | --- | --- |
+| no reader was composed | "no score reader was composed for this run" | a composition fault, not a data problem |
+| the store could not be read | "the score store could not be read (`<ExceptionType>`)" | repair access to the database. Only the exception's type is shown, because its message can carry a connection string |
+| the store refused for another strategy reason | "the score store could not be read as a cross-section [`<code>`]" | the stored data is not usable as it stands |
+| the session has no snapshot | "the score store holds no snapshot for session `<date>`" | run the daily pass for that session, then rerun |
+
+The reason is carried on `OperationalInput.missing_reason`, which defaults to
+empty. It is not part of the `INPUTS_FROZEN` record or the run report's input
+list, so both are unchanged.
+
 Freshness here is a property of the session, not a number of seconds. A seconds
 window would be a limit nobody approved, so the rule is stated directly. The
 `INPUTS_FROZEN` journal record keeps `max_age_seconds: null` and a
@@ -489,6 +504,19 @@ passing with no explanation. In `EXTERNAL_PAPER` a blocked input gate stops the
 run before the planner, so the strategy is never asked. In `OBSERVE_ONLY` the
 coordinator does not stop on health, so the strategy's own `load_bundle` check
 remains what refuses a decision with no snapshot.
+
+**A strategy refusal is a blocked run (P1-T9).** That `OBSERVE_ONLY` refusal used
+to escape `paper-ops run-due` as a traceback, leaving the run with no terminal
+state. The coordinator now takes `refusals`, the exception types its planner
+raises to refuse a run, from whoever builds it. The composition root declares
+`StrategyError`, so `paper_operations` still imports nothing from `strategies`.
+A declared refusal ends the run in the existing `BLOCKED` state: the
+`RUN_STATE_CHANGED` detail starts with the refusal's code (for example
+`STRATEGY_INPUT_INCOMPLETE:`) and `RUN_COMPLETED` says `status BLOCKED`. The
+refusal is then re-raised. `run-due` prints one line, `BLOCKED: <code>: …`, and
+exits 1; a `StrategyError` raised while composing prints `STOPPED: …`. Any other
+exception still surfaces unchanged. `run-due` now reads the instant that picks
+its slot from the same clock it hands the coordinator.
 
 ### Risk reduces; risk never expands
 
