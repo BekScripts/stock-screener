@@ -20,4 +20,5 @@ One file per task, in order:
 
 - [P3-T1 — Switch to paper execution and arm](P3-T1-switch-to-paper-execution-and-arm.md)
 - [P3-T2 — Watch the cycle](P3-T2-watch-the-cycle.md)
-- [P3-T3 — Monthly performance report](P3-T3-monthly-report.md)
+- [P3-T3 — Monthly performance report](P3-T3-monthly-report.md) — an agent task, built during Phase 2 so
+  the January review in Phase 4 has it.
