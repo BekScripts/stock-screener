@@ -197,6 +197,45 @@ and the `evidence` group (`status`, `sample`, `harvest`, `harvest-manifest`,
 `sweep`, `migration-plan`, `generation-plan`, `b2-canary --confirm`,
 `rebuild-canary --live`, `rebuild-baseline --live`).
 
+### Paper runtime fill settlement
+
+Added with P1-T10 on 2026-12-02, after this page was moved. Detail:
+[paper operations](../paper-operations.md#every-fill-admitted-once-in-execution-time-order-p1-t10).
+
+`RUNTIME_FILL_SETTLEMENT_V1` (`paper_runtime/settlement.py`,
+`RuntimeSubmissionAuthority.settle`) is how the runtime books its venue fills:
+
+- An order is outstanding while the execution journal does not hold it
+  terminal with every fill applied.
+- A batch is admitted only when every outstanding order is terminal at the venue
+  and its listed executions sum to the venue's filled quantity. Until then
+  nothing of it is admitted.
+- Its fills are admitted in execution-time order across orders, ties broken by
+  execution id, after a rehearsal on a copy of the ledger. A refused batch writes
+  nothing.
+- Settlement runs under the run lease, in every mode: after the execution run's
+  last order, and at the start of every later run, before the health gates.
+
+| Refusal code | Meaning |
+| --- | --- |
+| `FILL_ADMISSION_WOULD_REGRESS` | a fill takes effect before an event the book or the execution journal already holds |
+| `FILL_ADMISSION_REFUSED` | accounting would refuse a fill for another reason, or its time cannot be read |
+| `FILLS_AWAITING_SETTLEMENT` | an execution found an earlier batch outstanding; no new plan is sized |
+
+The operational reconciliation (`AlphaTraderPaperOperationsEnvironment.reconcile`)
+has three verdicts:
+
+| Verdict | `may_execute` | When |
+| --- | --- | --- |
+| `RECONCILED` | true | nothing outstanding, no break |
+| `PENDING_SETTLEMENT` | true | orders outstanding; every position difference lies within what their buys and sells can explain |
+| `BREAKS_BLOCKING` | false | any break, an unresolved submission, or a refused settlement |
+
+The result also carries `pending_settlement_orders`,
+`positions_pending_settlement` and `pending_position_findings`. A working order
+belongs to the runtime when its client order id is the one derived from an
+order in the runtime's own execution journal.
+
 ## Database migrations
 
 Head is **`0030`**. One revision per schema change; the chain is linear.
