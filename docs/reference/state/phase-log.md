@@ -6,9 +6,34 @@ title: Phase log
 # Phase log
 
 > Moved verbatim from `PROJECT_STATE.md` on 2026-11-29, when that page was
-> cut down to a one-page status. Nothing below was edited apart from
-> relative link paths. The current status is in
+> cut down to a one-page status. Everything from *Current phase* onward is
+> unedited apart from relative link paths; *Since the reset* is new. The current status is in
 > [Project state](../PROJECT_STATE.md).
+
+## Since the reset (2026-11-29 onward)
+
+Entries after the state page was cut to one page. Newest first.
+
+**2026-12-01 — trading work merged to `main`; first review run.** PR #24 landed
+#22 and #23 on `feat/p2-execution-engine` (they had merged into stacked
+branches), and PR #17 merged it into `main` at `7e662b1`. A review run found
+three defects on the path to the first trade (the reconciliation cannot match
+a held position; no operator command installs the deployment; the
+required-inputs gate passes on an empty list) and recorded them as roadmap
+M1.A.
+
+**2026-11-29 — `make check` passes on a clean checkout.** Each fix has a test that fails without it.
+
+- **Staleness was judged against the wall clock** (30 tests). The scan that
+  scoring runs on passed no date, so a past date's ranking depended on when it
+  was computed, and the fixtures went stale on their own on 2026-11-28.
+- **The B2 client read the shared AWS config** (1 test). An `~/.aws/config` on
+  the machine merged settings into how evidence is written to B2, and an
+  `AWS_PROFILE` naming an absent profile stopped the client being built at all.
+- **A sweep test depended on free disk space** (1 test). It now waives the
+  100 GiB reserve, which has its own test, so it checks only reconciliation.
+
+P2.3.1L had already fixed the 43 failures caused by files only one machine has.
 
 ## Current phase (as recorded through 2026-10-28)
 

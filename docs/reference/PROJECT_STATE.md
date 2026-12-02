@@ -6,7 +6,7 @@ title: Project state
 # Project state
 
 One page: what this project is, what works, what does not, and what is next.
-Last reviewed **2026-11-29**. The plan is in the [roadmap](roadmap.md); the
+Last reviewed **2026-12-01**. The plan is in the [roadmap](roadmap.md); the
 history is in the [phase log](state/phase-log.md).
 
 ## What this project is
@@ -37,32 +37,34 @@ The goal is a system that trades by itself. **It does not do that yet.**
 
 ## What stands between today and the first unattended paper rebalance
 
-In order. Items 1, 4 and 5 change what the system is permitted to do and are
-the owner's decisions; the rest is work.
+The full list, in order and with owners, is milestone M1 of the
+[roadmap](roadmap.md). In short:
 
-1. **Approve a refreshed broker symbol mapping.** Alpaca stopped returning one
-   symbol (`CCO`), so the reviewed mapping no longer reproduces. Issuing a new
-   one from changed broker data is an authorisation, so nothing was written.
-   The deployment universe built from it has to be re-derived and re-reviewed
-   with it.
-2. **Add a durable record of submitted orders and fills.** Without it, the
-   three-way reconciliation reports `journal_comparison: NOT_AVAILABLE`, so a
-   run cannot be confirmed clean.
-3. **Write the operator inputs** the runtime refuses to start without: risk
-   policy, symbol mapping, deployment universe, deployment capability, strategy
-   authorisation and account identity. The approved risk limits already exist
-   in `docs/reference/deployment/paper-risk-policy-v2.json`.
-4. **Move the real runtime from binding V1 to V4.** The transition code exists
-   and has never been run against the real runtime. Run
-   `uv run scripts/verify_operator_runtime.py` before and after, and compare.
-5. **Arm paper operations** (`stock-screener paper-ops arm`).
-6. **Schedule `stock-screener paper-ops run-due`.** No scheduler ships with the
-   repository; something outside it has to call the command each session.
-7. **Watch one full cycle**: a month-end decision at the close, then execution
-   on the next session, then a clean three-way reconciliation.
+**Three defects found by running the system on 2026-12-01**, which would stop
+the first cycle even with every operator step done:
 
-November's decision (2026-11-30) cannot be met. The first reachable month-end
-decision is **2026-12-31**, executing on the next session, **2027-01-04**.
+1. **The reconciliation cannot match a held position.** It looks up the
+   broker's ticker among book keys that are `("COMPANY", n)` tuples. With one
+   position held on both sides it reports `BREAKS_BLOCKING`, so the runtime
+   would halt itself the morning after its first fill. It also never compares
+   quantities.
+2. **No operator command installs the deployment.** The rebind and the six
+   artefact writers are tested but only callable from Python.
+3. **The required-inputs gate passes on an empty list.** Production never gives
+   the runtime its score date, so the presence and freshness checks see
+   nothing. The strategy's own same-day check still refuses missing scores.
+
+**One gap in verification:** orders and fills are not recorded durably, so the
+reconciliation cannot compare the journal (`NOT_AVAILABLE`). It does not block
+a run.
+
+**Owner steps:** choose the machine that runs at 16:00 and 09:35 ET, approve the
+refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
+the risk policy and strategy authorisation, then rebind, arm and schedule.
+
+November's decision (2026-11-30) was not met. The target is the
+**2026-12-31** decision, executing **2027-01-04**, with a go/no-go on
+2026-12-28.
 
 ## What the evidence does not show
 
@@ -89,10 +91,10 @@ detail in [known limitations](state/known-limitations.md) and
 - **One block lost.** The validation block trails SPY by about 7 percentage
   points in the quarterly variants.
 
-## What was checked on 2026-11-29
+## What was checked on 2026-12-01
 
-`make check` on a fresh clone of `feat/p2-execution-engine` at `b717210`, plus
-the fixes below, with no local data:
+`make check` on a fresh clone of `main` at `7e662b1`, with no local data. **It
+passes.**
 
 | Check | Result |
 | --- | --- |
@@ -101,8 +103,17 @@ the fixes below, with no local data:
 | `mkdocs build --strict` | Passes |
 | `pytest` with coverage | **Passes**: 6,970 passed, 0 failed, 86 skipped; coverage 84% against an 80% floor |
 
-**`make check` passes on a clean checkout.** The frontend gate
-(`make check-web`) was not run.
+The frontend gate (`make check-web`) was not run.
+
+Run offline on 2026-12-01, with no broker keys and no research data:
+
+| Run | Result |
+| --- | --- |
+| `run-daily` on the bundled sample data | Completes; ranks **zero** companies (no SPY series, prices end in 2025) |
+| `portfolio evaluate` on the advanced risk fixture | Matches its golden output, apart from the timestamp |
+| `execution paper-run` on the clean execution fixture | Matches its golden output exactly; journal verified |
+| `strategy evaluate` | Refuses: no benchmark sessions to build a calendar from |
+| `paper-ops runtime-status`, `runtime-smoke`, `run-due` | Refuse: `RUNTIME_NOT_BOUND`, as they should without an operator runtime |
 
 **Most of the skipped tests are the research results.** 80 of the 86 check the
 frozen R1.2–R1.6 backtest records and databases, which are not in the
@@ -111,18 +122,8 @@ the backtest numbers on this page. The other six are the two live tests (they
 need `--live-paper` or `--live-b2`) and four superseded or operator-blocked
 paper tests.
 
-Fixed on 2026-11-29, each with a test that fails without the fix:
-
-- **Staleness was judged against the wall clock** (30 tests). The scan that
-  scoring runs on passed no date, so a past date's ranking depended on when it
-  was computed, and the fixtures went stale on their own on 2026-11-28.
-- **The B2 client read the shared AWS config** (1 test). An `~/.aws/config` on
-  the machine merged settings into how evidence is written to B2, and an
-  `AWS_PROFILE` naming an absent profile stopped the client being built at all.
-- **A sweep test depended on free disk space** (1 test). It now waives the
-  100 GiB reserve, which has its own test, so it checks only reconciliation.
-
-P2.3.1L had already fixed the 43 failures caused by files only one machine has.
+The fixes that made `make check` pass on 2026-11-29 are in the
+[phase log](state/phase-log.md).
 
 ## Rules that hold until the owner changes them
 
