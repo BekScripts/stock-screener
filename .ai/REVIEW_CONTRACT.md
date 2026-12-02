@@ -8,15 +8,10 @@ This repository keeps implementation and review authority separate:
   ChatGPT/Codex session when desired.
 - **GitHub CI** remains the automatic merge gate.
 
-No model is the merge authority by default. A human remains responsible for
-merge and for any privileged runtime or brokerage action.
-
-**Delegation in force (2026-12-01).** The owner delegated merging to the
-orchestrating Claude session for PRs that implement a task in
-`docs/reference/plan/` whose executor is `agent`, after an `APPROVE` verdict
-under this contract and green CI. The limits, and what the orchestrator never
-merges, are in `docs/reference/plan/protocol.md` under *Merge authority*. Every
-privileged runtime or brokerage action remains the owner's.
+No model is the merge authority. The owner merges every PR, including those
+the orchestrating Claude session has reviewed and recommended (see
+`docs/reference/plan/protocol.md`), and remains responsible for any privileged
+runtime or brokerage action.
 
 ## Reviewer verdicts
 

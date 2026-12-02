@@ -491,8 +491,8 @@ When reviewing a PR:
   state transition, broker mutation, credential change, or live-trading boundary
   by silently choosing on the user's behalf. Escalate it.
 - Any future automated review may request code changes, but it never merges a PR.
-  The one exception is the orchestrator delegation described in
-  `docs/reference/plan/protocol.md`, granted by the owner.
+  Only the owner merges; the orchestrator in `docs/reference/plan/protocol.md`
+  reviews and recommends.
 
 For portfolio, execution, paper-trading, or soak code when those subsystems are
 present, also protect these boundaries:
