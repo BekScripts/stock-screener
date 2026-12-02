@@ -59,6 +59,23 @@ class Code:
             expects. It is refused, never copied.
         DEPLOYMENT_VENUE_UNREADABLE: The venue's instrument list could not be
             read, so no mapping can be built from it.
+        DEPLOYMENT_INSTALL_REFUSED: A staging directory cannot be installed: it
+            is absent, inside the root, has no readable manifest, or the
+            runtime's binding is not one the install supersedes.
+        DEPLOYMENT_STAGED_ARTEFACT_MISMATCH: A staged file does not match its
+            manifest, fails its reader, or disagrees with another artefact or
+            with the account the runtime is bound to.
+        DEPLOYMENT_GRANT_DOES_NOT_COVER_UNIVERSE: The staged grant does not
+            authorise the staged strategy over the staged universe.
+        DEPLOYMENT_TARGET_MISMATCH: The staging directory was staged against a
+            binding this runtime is not bound to.
+        DEPLOYMENT_RUNTIME_NOT_QUIESCENT: The runtime is armed, a run holds the
+            lease, or a decision, submission or order is unresolved.
+        DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT: The root holds a risk policy
+            the install could only mix with the old binding. The owner decides
+            what to do with it.
+        DEPLOYMENT_INSTALL_INTERRUPTED: A step of the install failed after its
+            first write. The refusal names the state left behind.
     """
 
     RUNTIME_NOT_BOUND = "RUNTIME_NOT_BOUND"
@@ -114,6 +131,13 @@ class Code:
     DEPLOYMENT_STAGING_REFUSED = "DEPLOYMENT_STAGING_REFUSED"
     DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH = "DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH"
     DEPLOYMENT_VENUE_UNREADABLE = "DEPLOYMENT_VENUE_UNREADABLE"
+    DEPLOYMENT_INSTALL_REFUSED = "DEPLOYMENT_INSTALL_REFUSED"
+    DEPLOYMENT_STAGED_ARTEFACT_MISMATCH = "DEPLOYMENT_STAGED_ARTEFACT_MISMATCH"
+    DEPLOYMENT_GRANT_DOES_NOT_COVER_UNIVERSE = "DEPLOYMENT_GRANT_DOES_NOT_COVER_UNIVERSE"
+    DEPLOYMENT_TARGET_MISMATCH = "DEPLOYMENT_TARGET_MISMATCH"
+    DEPLOYMENT_RUNTIME_NOT_QUIESCENT = "DEPLOYMENT_RUNTIME_NOT_QUIESCENT"
+    DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT = "DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT"
+    DEPLOYMENT_INSTALL_INTERRUPTED = "DEPLOYMENT_INSTALL_INTERRUPTED"
 
 
 class RuntimeBindingError(RuntimeError):

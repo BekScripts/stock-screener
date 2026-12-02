@@ -9709,6 +9709,80 @@ def paper_ops_deployment_plan_command(
     typer.echo("  STAGED FOR REVIEW. Nothing was approved, installed or sent to the venue.")
 
 
+@paper_ops_app.command("deployment-install")
+def paper_ops_deployment_install_command(
+    source: Annotated[
+        Path,
+        typer.Option(
+            "--from",
+            help="The reviewed staging directory `deployment-plan` wrote.",
+        ),
+    ],
+    confirm: Annotated[
+        bool,
+        typer.Option(
+            "--confirm",
+            help=(
+                "Install and rebind. Without it the command verifies everything, "
+                "prints what it would do, and changes nothing."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Install a reviewed staging directory and rebind the runtime V1 to V4.
+
+    Verifies the staging directory against its manifest, each artefact through
+    its own reader, the artefacts against each other and the grant against the
+    staged universe, and refuses unless the runtime is disarmed, not running and
+    owes nothing. With --confirm it writes the five pinned artefacts, makes one
+    revise_deployment transition straight to V4, and writes the risk policy
+    last. Reads no network and never arms.
+    """
+    from stock_screener.paper_operations import SystemClock
+    from stock_screener.paper_runtime import RuntimeBindingError
+    from stock_screener.paper_runtime.deployment_install import (
+        InstallState,
+        install_deployment,
+        plan_install,
+        runtime_survey_lines,
+    )
+
+    _bootstrap()
+    root = _operations_root()
+    now = SystemClock().iso()
+    try:
+        plan = plan_install(root=root, staging=source, now=now)
+    except RuntimeBindingError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
+
+    typer.echo("")
+    if plan.state is InstallState.INSTALLED:
+        typer.echo("  ALREADY INSTALLED. This staging directory's binding and all six")
+        typer.echo("  artefacts are in place; nothing was changed.")
+        typer.echo("")
+        for line in runtime_survey_lines(root):
+            typer.echo(line)
+        return
+    for line in plan.lines():
+        typer.echo(line)
+    typer.echo("")
+    if not confirm:
+        typer.echo("  PLAN ONLY. Nothing was changed. Pass --confirm to install.")
+        return
+    try:
+        binding = install_deployment(plan, now=now, code_commit=_git_commit())
+    except RuntimeBindingError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"  INSTALLED. Bound to {binding.version} {binding.fingerprint()[:16]}….")
+    typer.echo("")
+    for line in runtime_survey_lines(root):
+        typer.echo(line)
+    typer.echo("")
+    typer.echo("  NOT ARMED. Arming stays a separate owner command.")
+
+
 @paper_ops_app.command("runtime-status")
 def paper_ops_runtime_status_command() -> None:
     """Show the deployed runtime's bindings and where its strategy has got to.
