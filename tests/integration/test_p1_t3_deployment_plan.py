@@ -235,7 +235,7 @@ def staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     venue = ScriptedVenue()
     real = external.AlpacaPaperPreflightRun.from_settings.__func__  # type: ignore[attr-defined]
 
-    def offline(cls: Any, settings: Any, **kwargs: Any) -> Any:
+    def offline(cls: Any, /, settings: Any, **kwargs: Any) -> Any:
         return real(cls, settings, **kwargs, client=venue.client())
 
     monkeypatch.setattr(cli, "_bootstrap", lambda: settings)
@@ -388,15 +388,18 @@ def test_the_plans_transport_refuses_a_mutation(paper_runtime: Any) -> None:
     # The command builds its run with no request audit. Without one the
     # certified transport refuses every mutating request before it is sent.
     from stock_screener.execution import ExecutionError
-    from stock_screener.execution.external import AlpacaPaperPreflightRun
+    from stock_screener.execution.external import AlpacaPaperPreflightRun, RequestMethod
 
     venue = ScriptedVenue()
+    settings: Any = FakeSettings()
     run = AlpacaPaperPreflightRun.from_settings(
-        FakeSettings(), store_root=paper_runtime.root / "submissions", client=venue.client()
+        settings, store_root=paper_runtime.root / "submissions", client=venue.client()
     )
     try:
         with pytest.raises(ExecutionError) as refused:
-            run.transport.request("POST", "/v2/orders", json_body={"client_order_id": "x"})
+            run.transport.request(
+                RequestMethod.POST, "/v2/orders", json_body={"client_order_id": "x"}
+            )
     finally:
         run.close()
     assert refused.value.code == "EXTERNAL_REQUEST_AUDIT_FAILED"
