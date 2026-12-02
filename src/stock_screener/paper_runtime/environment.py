@@ -62,6 +62,12 @@ class AlphaTraderPaperOperationsEnvironment:
         score_as_of: Which stored cross-section the strategy should read. The
             caller resolves it, because "the latest admissible one" is an
             operational judgement and not a property of the environment.
+        slot: The slot this run is for. A `STRATEGY_DECISION` slot declares
+            its session's score cross-section as a required input; the other
+            purposes declare none.
+        bundle_for: Reads the stored cross-section for a session — the same
+            reader the strategy is handed, so the input the gate checks is the
+            input the decision would read.
     """
 
     root: Path
@@ -70,6 +76,8 @@ class AlphaTraderPaperOperationsEnvironment:
     mapping: Any = None
     freshness_policies: dict[str, int] = field(default_factory=dict)
     score_as_of: str = ""
+    slot: Any = None
+    bundle_for: Any = None
     _account: Any = field(default=None, init=False, repr=False)
 
     @property
@@ -321,11 +329,19 @@ class AlphaTraderPaperOperationsEnvironment:
         a stale or missing cross-section blocks rather than passing a check it
         did not meet.
 
+        A decision slot declares the score cross-section for its own session,
+        read through the strategy's reader and fresh only for that session. The
+        other purposes declare nothing, and the coordinator says so rather than
+        passing silently.
+
         Returns:
             The operational inputs.
         """
         from stock_screener.paper_operations import FreshnessPolicy, OperationalInput
+        from stock_screener.paper_operations.strategy_schedule import RunPurpose
 
+        if getattr(self.slot, "purpose", None) is RunPurpose.STRATEGY_DECISION:
+            return (self._decision_cross_section(),)
         if not self.score_as_of:
             return ()
         return (
@@ -340,6 +356,43 @@ class AlphaTraderPaperOperationsEnvironment:
                     ),
                 ),
             ),
+        )
+
+    def _decision_cross_section(self) -> OperationalInput:
+        """The score cross-section a decision slot depends on, as stored.
+
+        Read through `bundle_for`, the same reader the strategy is handed, and
+        digested with the bundle's own fingerprint, so what the gate checked is
+        what the decision would read. Nothing here is defaulted: a reader that
+        is absent, refuses or returns no rows yields an input with no source,
+        which `REQUIRED_INPUTS_PRESENT` blocks on.
+
+        Returns:
+            The input. `as_of` is the session the stored rows describe — every
+            date they carry, joined, when they disagree — and its freshness
+            rule is that it equals this slot's session. No seconds window is
+            involved.
+        """
+        from stock_screener.paper_operations import OperationalInput, SessionFreshnessPolicy
+
+        name = "compounder_score_cross_section"
+        session = str(getattr(self.slot, "session", ""))
+        policy = SessionFreshnessPolicy(name=name, session=session)
+        as_of = ""
+        fingerprint = ""
+        if self.bundle_for is not None:
+            try:
+                bundle = self.bundle_for(session)
+            except Exception:
+                # A refusal (no snapshot for the session) and an unreadable
+                # store are the same fact to this gate: the input is absent.
+                bundle = None
+            if bundle is not None and bundle.records:
+                dates = {str(bundle.as_of)} | {str(row.score_date) for row in bundle.records}
+                as_of = ",".join(sorted(dates))
+                fingerprint = str(bundle.fingerprint())
+        return OperationalInput(
+            name=name, as_of=as_of, source_fingerprint=fingerprint, policy=policy
         )
 
     def accounting_state_fingerprint(self) -> str:
