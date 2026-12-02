@@ -9482,8 +9482,6 @@ def paper_ops_run_due_command(
     this command grants mutation permission: an unarmed or killed runtime
     submits nothing whatever the mode says.
     """
-    from datetime import UTC, datetime
-
     from stock_screener.paper_operations import (
         OperationsError,
         OperationsMode,
@@ -9494,6 +9492,7 @@ def paper_ops_run_due_command(
         active_binding,
         expire_pending_executions,
     )
+    from stock_screener.strategies import StrategyError
 
     settings = _bootstrap()
     try:
@@ -9512,7 +9511,10 @@ def paper_ops_run_due_command(
         typer.echo(f"STOPPED: {exc}")
         raise typer.Exit(code=1) from exc
 
-    now = datetime.now(UTC).isoformat()
+    # One clock for the whole command: the instant that picks the slot is read
+    # from the clock the coordinator is handed, so the two cannot disagree.
+    clock = SystemClock()
+    now = clock.iso()
     calendar = _runtime_calendar(settings)
     schedule = _runtime_schedule(calendar)
 
@@ -9549,18 +9551,21 @@ def paper_ops_run_due_command(
             schedule=schedule,
             calendar=calendar,
             mode=requested,
-            clock=SystemClock(),
+            clock=clock,
             code_commit=_git_commit(),
             bundle_for=_runtime_bundle_reader(settings),
         )
-    except (ExecutionError, RuntimeBindingError) as exc:
+    except (ExecutionError, RuntimeBindingError, StrategyError) as exc:
         typer.echo(f"STOPPED: {exc}")
         raise typer.Exit(code=1) from exc
     try:
         planner = composition.planner
         try:
             outcome = composition.coordinator.run_due(mode=requested, plan_and_submit=planner)
-        except (OperationsError, RuntimeBindingError) as exc:
+        except (OperationsError, RuntimeBindingError, StrategyError) as exc:
+            # A strategy refusal is an expected refusal, like the other two: the
+            # coordinator has already recorded the run as blocked with its code,
+            # and the operator gets one line, not a traceback.
             typer.echo(f"BLOCKED: {exc}")
             raise typer.Exit(code=1) from exc
     finally:
