@@ -25,13 +25,14 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | ID | Task | Executor | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [P1-T1](phase-1/P1-T1-reconcile-by-security.md) | Reconcile the book to the broker by security, with quantities | agent | — | merged (#27) |
-| [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | ready |
+| [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | approved (#33) |
 | [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | ready |
 | [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds | agent | P1-T3 | blocked |
 | [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | ready |
 | [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | blocked |
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
 | [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | ready |
+| [P1-T9](phase-1/P1-T9-run-due-refusals.md) | `run-due` reports a strategy refusal as a blocked run, with its cause | agent | P1-T2 | blocked |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
@@ -44,7 +45,7 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-28**.
 | [P2-T2](phase-2/P2-T2-time-the-daily-data-run.md) | Time the daily data run on the real universe | owner | — | blocked |
 | [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3 | blocked |
 | [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
-| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P2-T1, P2-T4 | blocked |
+| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P1-T9, P2-T1, P2-T4 | blocked |
 | [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |
 
 ## [Phase 3 — The first paper cycle](phase-3/index.md)

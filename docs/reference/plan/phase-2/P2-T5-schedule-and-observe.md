@@ -9,7 +9,7 @@ title: P2-T5 — Schedule and observe
 | --- | --- |
 | **Phase** | 2 — Install and rehearse |
 | **Executor** | owner + orchestrator |
-| **Depends on** | P1-T6, P1-T7, P2-T1, P2-T4 |
+| **Depends on** | P1-T6, P1-T7, P1-T9, P2-T1, P2-T4 |
 
 1. Install the scheduler kit by following its how-to page (from P1-T6), in
    `OBSERVE_ONLY` mode.
