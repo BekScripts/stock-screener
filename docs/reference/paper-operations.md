@@ -266,6 +266,71 @@ stock-screener paper-ops verify-journal
 `arm` and `kill` both require `--confirm`; there is no default-yes and no live
 mode. `kill` does not need the provider to be reachable.
 
+### Staging a deployment for review (P1-T3)
+
+```bash
+stock-screener paper-ops deployment-plan --out <staging-dir> [--overwrite] \
+    [--universe-as-of YYYY-MM-DD] [--reviewed-dir docs/reference/deployment]
+```
+
+This builds the six operator artefacts a deployment needs and writes them, for
+review, to a staging directory. It writes nothing to the operations root and
+sends nothing that could change the account. The contract is
+`PAPER_DEPLOYMENT_STAGING_V1` (`paper_runtime/deployment_plan.py`).
+
+**What it reads.**
+
+- The runtime's active binding. It refuses `RUNTIME_NOT_BOUND` if no runtime is
+  bootstrapped.
+- The `COMPOUNDER_V1_2` `SCORED`+`CURRENT` cross-section from the score store,
+  for the reviewed universe's own date unless `--universe-as-of` says otherwise.
+- The paper venue, read twice: the account, then one raw `GET /v2/assets`. The
+  transport is built with no request audit, and without one it refuses every
+  mutating request before it is sent.
+
+**What it builds.** It uses the existing builders, unchanged:
+
+- `mapping_from_evidence` for the symbol mapping;
+- `fractionable_universe` for the deployment universe;
+- `deployment_capability` for the capability;
+- the account identity as P2.3.1J defines it.
+
+The risk policy and strategy authorisation are **copied** from the reviewed
+directory, never regenerated. The risk policy must digest to the fingerprint it
+records, and that must be the approved policy in this build. The grant must
+digest to its recorded fingerprint and name a strategy this build produces.
+Anything else is refused with `DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH` before a
+file is written.
+
+**What it writes.**
+
+| Path | Holds |
+| --- | --- |
+| `runtime/*.json` | the six artefacts, in the format each `read_*` function in `operator_inputs.py` accepts, so `read_*(<staging-dir>)` reads them |
+| `evidence/instrument_mapping.json` | the full mapping, every record, for review |
+| `MANIFEST.json` | every file with its SHA-256, its fingerprint and the binding field it would fill; the target binding; the code commit; the read times and evidence fingerprints. `approved` and `installed` are both `false` |
+| `REVIEW.md` | routability and exclusion counts beside the reviewed ones, both fingerprints, the per-identity diff (removed, added, changed), whether the reviewed grant covers the staged universe, and the account identity read |
+
+**The diff** is by durable identity. The reviewed instrument mapping is a
+summary and does not list every routable record, so routability before is read
+from the reviewed universe: a member or `WHOLE_SHARE_ONLY` counts as routable.
+A venue that stops listing a reviewed symbol (the `CCO` case) shows as
+`Removed`. The universe fingerprint digests the read time, so it changes on
+every staging even when membership does not; `REVIEW.md` says so.
+
+**What it refuses.**
+
+- An `--out` inside the operations root.
+- A non-empty `--out`, unless `--overwrite` is given.
+
+Both are checked before the venue or the database is read. With `--overwrite`
+the command's own files are replaced, and anything else in the directory stays
+outside the manifest.
+
+It approves nothing. A grant names one exact universe, so a staged universe
+that differs from the reviewed one is reported as **not covered**, and a new
+grant is the owner's to issue.
+
 ## The deployed runtime (P2.3.1B/C)
 
 `PAPER_OPERATIONS_RUNTIME_BINDING_V1` in `src/stock_screener/paper_runtime/` is

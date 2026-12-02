@@ -236,6 +236,28 @@ The result also carries `pending_settlement_orders`,
 belongs to the runtime when its client order id is the one derived from an
 order in the runtime's own execution journal.
 
+### Paper deployment staging
+
+Added with P1-T3 on 2026-12-02, after this page was moved. Detail:
+[paper operations](../paper-operations.md#staging-a-deployment-for-review-p1-t3).
+
+`PAPER_DEPLOYMENT_STAGING_V1` (`paper_runtime/deployment_plan.py`,
+`paper-ops deployment-plan --out <dir>`) writes a staging directory and never
+the operations root:
+
+| File | Contract |
+| --- | --- |
+| `runtime/<artefact>.json` | each of the six operator artefacts in its existing `OPERATOR_AUTHORED_RUNTIME_INPUTS_V1` file format |
+| `evidence/instrument_mapping.json` | `ALPACA_PAPER_INSTRUMENT_MAPPING_V1`, every record |
+| `MANIFEST.json` | `version`, `staged_at`, `code_commit`, `approved: false`, `installed: false`, `target_binding` (version, fingerprint, runtime id, account and strategy fields, generations), `evidence` (account and asset reads: fingerprint, read time, request id; the identity source, date and count), `reviewed_source`, and `files` (artefact, path, `sha256`, fingerprint, binding field) |
+| `REVIEW.md` | human-readable; not a contract |
+
+| Refusal code | Meaning |
+| --- | --- |
+| `DEPLOYMENT_STAGING_REFUSED` | `--out` inside the root or non-empty without `--overwrite`; no candidate identities; a reviewed artefact missing |
+| `DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH` | a reviewed risk policy or grant that does not digest to what it records or to what the code expects |
+| `DEPLOYMENT_VENUE_UNREADABLE` | the venue's instrument list could not be read, or lists a symbol twice |
+
 ## Database migrations
 
 Head is **`0030`**. One revision per schema change; the chain is linear.
