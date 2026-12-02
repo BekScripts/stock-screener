@@ -46,6 +46,7 @@ from stock_screener.sec_evidence import (
     storage_backend,
     validate_storage_configuration,
 )
+from stock_screener.sec_evidence.b2 import build_b2_client
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -551,3 +552,39 @@ class TestStatusReportsTheBackendWithoutSecrets:
         assert APPLICATION_KEY not in result.stdout
         assert APPLICATION_KEY not in str(result.exception)
         get_settings.cache_clear()
+
+
+class TestTheB2ClientIgnoresTheSharedAwsFiles:
+    """A developer's `~/.aws` must not change how evidence is written to B2."""
+
+    @pytest.mark.parametrize("profile", [None, "other", "absent"])
+    def test_a_shared_config_and_profile_do_not_reach_the_client(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str | None
+    ) -> None:
+        shared = tmp_path / "aws-config"
+        shared.write_text(
+            "[default]\n"
+            "s3 =\n"
+            "  payload_signing_enabled = false\n"
+            "  addressing_style = virtual\n"
+            "[profile other]\n"
+            "region = eu-central-003\n"
+            "retry_mode = adaptive\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(shared))
+        if profile is not None:
+            monkeypatch.setenv("AWS_PROFILE", profile)
+        config = B2Configuration(
+            endpoint_url=ENDPOINT,
+            bucket=BUCKET,
+            key_id=SecretStr(KEY_ID),
+            application_key=SecretStr(APPLICATION_KEY),
+        )
+
+        client = build_b2_client(config)
+        options = vars(client.meta.config)
+
+        assert options["s3"] == {"addressing_style": "path"}
+        assert options["retries"]["mode"] == "standard"
+        assert client.meta.region_name == "us-west-004"

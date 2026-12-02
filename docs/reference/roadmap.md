@@ -34,8 +34,7 @@ its code is merged.
 The trading work lives on `feat/p2-execution-engine`, open for review as
 PR #17, while `main` still describes a screener.
 
-- Make `make check` pass on a clean checkout (see the project state page for
-  what still fails).
+- ~~Make `make check` pass on a clean checkout.~~ Done 2026-11-29.
 - Merge PR #17 into `main`.
 - README, project state and this roadmap describe the same project.
 - Push the release tags the phase log cites, or stop citing them.

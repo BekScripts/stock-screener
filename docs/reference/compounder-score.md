@@ -454,7 +454,9 @@ comparison rather than present it.
 
 Freshness is recorded on the snapshot as `CURRENT` or `STALE`, not derived by
 whoever reads it. The staleness bound scales with reporting cadence — an annual
-filer is not stale eight months after its year end — so a reader comparing a date
+filer is not stale eight months after its year end — and is measured from the
+snapshot's score date, never from the day the run happened, so a past date
+scores the same whenever it is computed. A reader comparing a date
 against a fixed window would disagree with the screen that produced the row, and
 two readers would disagree with each other. `domain.is_rank_eligible` is the
 single place the question is answered.

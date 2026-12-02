@@ -156,7 +156,10 @@ def scan_market(
             ScanRow(
                 profile=profile,
                 metrics=metrics,
-                eligibility=evaluate_eligibility(profile, metrics, thresholds),
+                # Staleness is judged against the date the scan describes. The
+                # wall clock would make a past date's score depend on when it
+                # was computed, and would let fixed-date fixtures go stale.
+                eligibility=evaluate_eligibility(profile, metrics, thresholds, today=rate_date),
             )
         )
 
