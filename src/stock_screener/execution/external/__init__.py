@@ -126,6 +126,7 @@ from .reconciliation import (
     ExternalBreakSeverity,
     ExternalReconciliationResult,
     ReconciliationVerdict,
+    position_breaks,
     reconcile_external,
 )
 from .report import (
@@ -275,6 +276,7 @@ __all__ = [
     "external_manifest",
     "is_our_client_order_id",
     "origin_fingerprint",
+    "position_breaks",
     "preflight",
     "prove_paper_environment",
     "read_provider_status",

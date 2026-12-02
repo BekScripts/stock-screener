@@ -201,6 +201,13 @@ class AlphaTraderPaperOperationsEnvironment:
         them would report a break on the runtime's first day for something that
         happened before the book existed.
 
+        Positions are matched by security, not by ticker. The book is keyed by
+        durable identity, so each venue symbol is resolved to an identity
+        through the bound symbol mapping and compared with the book's holding
+        under that key, exactly, by `position_breaks` — the same comparison
+        `reconcile_external` uses. Each kind of position break is counted on its
+        own, and every one blocks.
+
         Returns:
             The three-way verdict, whether the run may execute, and the counts
             the coordinator's gates read.
@@ -220,16 +227,21 @@ class AlphaTraderPaperOperationsEnvironment:
         epoch = self.binding.bootstrap_epoch
         ours = [order for order in working if self._is_runtime_order(order)]
         foreign = [order for order in working if not self._is_runtime_order(order)]
-        book = self._accounting_positions()
-        unexplained = [row for row in positions if str(getattr(row, "symbol", "")) not in book]
-        breaks = len(foreign) + len(unexplained)
+        state, book_error = self._accounting_state()
+        comparison = self._compare_positions(state, tuple(positions), book_error=book_error)
+        breaks = (
+            len(foreign)
+            + comparison["unexplained_remote_positions"]
+            + comparison["position_quantity_mismatches"]
+            + comparison["missing_remote_positions"]
+        )
 
         # Derived, not asserted. An intent is written before the request and a
         # resolution only once the venue's answer settles it, so an intent with
         # no resolution *is* an unresolved remote state. This was a hardcoded
         # `False` while the evidence sat on disk unread.
         unresolved = self._unresolved_submissions()
-        clean = breaks == 0 and not unresolved
+        clean = breaks == 0 and not unresolved and not comparison["blocking_reasons"]
         return {
             "verdict": "RECONCILED" if clean else "BREAKS_BLOCKING",
             # Never executable with a submission whose fate is unknown: a clean
@@ -239,7 +251,13 @@ class AlphaTraderPaperOperationsEnvironment:
             "remote_state_unknown": bool(unresolved),
             "unresolved_submissions": list(unresolved),
             "unexpected_remote_orders": len(foreign),
-            "unexplained_remote_positions": len(unexplained),
+            "unexplained_remote_positions": comparison["unexplained_remote_positions"],
+            "position_quantity_mismatches": comparison["position_quantity_mismatches"],
+            "missing_remote_positions": comparison["missing_remote_positions"],
+            "positions_compared": comparison["positions_compared"],
+            "position_comparison": comparison["position_comparison"],
+            "position_breaks": comparison["position_breaks"],
+            "blocking_reasons": comparison["blocking_reasons"],
             "runtime_open_orders": len(ours),
             # Named rather than silently absent. The reviewed three-way
             # comparison in `reconcile_external` needs the submitted orders and
@@ -410,24 +428,131 @@ class AlphaTraderPaperOperationsEnvironment:
         except Exception:
             return ()
 
-    def _accounting_positions(self) -> dict[str, Any]:
-        """The symbols this runtime's book accounts for.
+    def _accounting_state(self) -> tuple[Any, str]:
+        """This runtime's book, replayed from its bound ledger.
+
+        Replayed under the bound accounting engine version, which is how a
+        `PortfolioState` is produced — a ledger carries records, not a state.
 
         Returns:
-            Symbol to position. Empty when the ledger cannot be read, which
-            makes every venue position unexplained — the safe direction, since
-            the alternative is reporting a clean reconciliation against a book
-            nobody could open.
+            The `PortfolioState` and `""`; or, when the ledger cannot be loaded
+            or replayed, an empty state and the exception's type name. The
+            failure is returned rather than swallowed: the integrity check
+            verifies only the hash chain, so a chain that verifies and a replay
+            that raises would otherwise read as an empty book — and an empty
+            book against an empty venue is a clean verdict nobody earned.
         """
+        from stock_screener.portfolio_accounting import PortfolioState, replay
+
         try:
             ledger = self._portfolio_store().load_ledger()
-        except Exception:
-            return {}
-        state = getattr(ledger, "state", None)
-        positions = getattr(state, "positions", None) if state is not None else None
-        if not positions:
-            return {}
-        return {str(getattr(row, "symbol", key)): row for key, row in dict(positions).items()}
+            state = replay(ledger, accounting_version=self.binding.accounting_engine_version)
+        except Exception as exc:
+            return PortfolioState(), type(exc).__name__
+        return state, ""
+
+    def _compare_positions(
+        self, state: Any, positions: tuple[Any, ...], *, book_error: str = ""
+    ) -> dict[str, Any]:
+        """Compare the book's holdings with the venue's, by security.
+
+        Every finding of `position_breaks` is counted under exactly one kind,
+        and every kind blocks:
+
+        * `unexplained_remote_positions` — a venue position with no mapped
+          identity, or whose identity the book does not hold;
+        * `position_quantity_mismatches` — a security both hold in different
+          quantities;
+        * `missing_remote_positions` — a security the book holds and the venue
+          does not.
+
+        Args:
+            state: The replayed book.
+            positions: The venue's `ExternalPosition`s.
+            book_error: The exception type that stopped the book being loaded
+                or replayed, or `""` when it was read.
+
+        Returns:
+            The counts, the findings, and any reason the comparison could not be
+            made at all.
+        """
+        if book_error:
+            # Fail closed whatever the venue holds. A book that could not be
+            # read is not an empty book, and comparing against it would report
+            # every match as a break and every absence as agreement.
+            return {
+                "unexplained_remote_positions": len(positions),
+                "position_quantity_mismatches": 0,
+                "missing_remote_positions": 0,
+                "positions_compared": 0,
+                "position_comparison": "BLOCKED_BOOK_UNREADABLE",
+                "position_breaks": [],
+                "blocking_reasons": [
+                    f"{book_error}: the accounting book could not be loaded or replayed, "
+                    "so the positions are not reconciled"
+                ],
+            }
+        from stock_screener.execution.external import (
+            ExternalPaperAccountSnapshot,
+            position_breaks,
+        )
+
+        held = dict(state.positions)
+        if self.mapping is None:
+            # Fail closed. Without the mapping no venue symbol can be attributed
+            # to an identity, so nothing can be matched — and matching on the
+            # display ticker instead is the routing error the mapping exists to
+            # prevent. Only "both sides hold nothing" is checkable without it.
+            reasons = (
+                [
+                    "no bound symbol mapping: venue positions cannot be matched to "
+                    "the book's securities, so the positions are not reconciled"
+                ]
+                if held or positions
+                else []
+            )
+            return {
+                "unexplained_remote_positions": len(positions),
+                "position_quantity_mismatches": 0,
+                "missing_remote_positions": 0,
+                "positions_compared": 0,
+                "position_comparison": (
+                    "BLOCKED_NO_SYMBOL_MAPPING" if reasons else "NOTHING_HELD_ON_EITHER_SIDE"
+                ),
+                "position_breaks": [],
+                "blocking_reasons": reasons,
+            }
+
+        # The snapshot only carries the positions into the reviewed comparison,
+        # which reads nothing else from it; the account id is never reported.
+        remote = ExternalPaperAccountSnapshot(account_id="", positions=positions)
+        findings, compared = position_breaks(state, remote, self.mapping)
+        at_venue = {
+            self.mapping.identity_key_for(row.symbol)
+            for row in positions
+            if self.mapping.knows_symbol(row.symbol)
+        }
+        labels = {f"{kind}:{identity_id}": (kind, identity_id) for kind, identity_id in held}
+        unexplained = mismatched = missing = 0
+        for finding in findings:
+            key = labels.get(finding.subject)
+            if key is None:
+                # An unmapped venue symbol, or a mapped identity the book does
+                # not hold.
+                unexplained += 1
+            elif key in at_venue:
+                mismatched += 1
+            else:
+                missing += 1
+        return {
+            "unexplained_remote_positions": unexplained,
+            "position_quantity_mismatches": mismatched,
+            "missing_remote_positions": missing,
+            "positions_compared": compared,
+            "position_comparison": "BY_SECURITY_THROUGH_SYMBOL_MAPPING",
+            "position_breaks": [finding.as_json() for finding in findings],
+            "blocking_reasons": [],
+        }
 
     def _is_runtime_order(self, order: Any) -> bool:
         """Whether a working order was minted by this runtime.

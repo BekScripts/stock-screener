@@ -276,6 +276,51 @@ runtime is not, and a run that opened the wrong book would reconcile valid
 records belonging to something else against the right venue. So the binding is
 explicit and checked, and a mismatch fails closed.
 
+### Reconciling the book to the venue by security
+
+`AlphaTraderPaperOperationsEnvironment.reconcile` compares the runtime's
+accounting book, the venue's positions and the venue's working orders before
+every run. The book is replayed from the bound ledger under the bound accounting
+engine version, and is keyed by durable identity — `("COMPANY", n)` — never by
+ticker. Each venue position's symbol is resolved to an identity through the
+environment's symbol mapping and compared with the book's holding under that
+key by `position_breaks` in `execution/external/reconciliation.py`, the same
+comparison `reconcile_external` uses. Quantities are `Decimal` and are compared
+exactly; a fractional quantity that matches reconciles, and any difference is a
+break.
+
+| Result key | Counts | Blocks |
+| --- | --- | --- |
+| `unexpected_remote_orders` | a working order this runtime did not place | yes |
+| `unexplained_remote_positions` | a venue position with no mapped identity, or whose identity the book does not hold | yes |
+| `position_quantity_mismatches` | a security both sides hold in different quantities | yes |
+| `missing_remote_positions` | a security the book holds and the venue does not | yes |
+
+`position_breaks` lists each finding, and `positions_compared` says how many
+holdings were compared. Any break makes the verdict `BREAKS_BLOCKING` and
+`may_execute` false. Nothing is repaired.
+
+**No mapping, fail closed.** An environment without a mapping cannot attribute a
+venue symbol to a security. If either side holds anything, the verdict is
+`BREAKS_BLOCKING`, `position_comparison` is `BLOCKED_NO_SYMBOL_MAPPING` and
+`blocking_reasons` names the missing mapping. An empty book against an empty
+account still reconciles.
+
+**Unreadable book, fail closed.** If the ledger cannot be loaded or replayed,
+the verdict is `BREAKS_BLOCKING` whatever the venue holds:
+`position_comparison` is `BLOCKED_BOOK_UNREADABLE` and `blocking_reasons` names
+the exception type. The integrity check verifies only the hash chain, so a
+chain that verifies and a replay that raises is caught here.
+
+Every production construction passes the runtime's bound mapping: `run-due`
+through the composition root, which requires one, and `paper-ops runtime-smoke`
+and `paper-ops soak arm-v2` through `installed_symbol_mapping`, which pins it to
+the binding exactly as the composition root does and returns `None` only where
+none has been authored. Both commands print the new counts, and
+`persist_reconciliation` keeps the whole result, these keys included, under
+`runtime/reconciliations/`. Cash and the execution journal are not compared
+here.
+
 ### Decision and execution are different events
 
 `PAPER_OPERATIONS_SCHEDULE_V1_1` adds purpose-tagged slots beside V1 rather than

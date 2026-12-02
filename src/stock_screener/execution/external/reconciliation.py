@@ -54,6 +54,7 @@ __all__ = [
     "ExternalBreakSeverity",
     "ExternalReconciliationResult",
     "ReconciliationVerdict",
+    "position_breaks",
     "reconcile_external",
 ]
 
@@ -304,12 +305,18 @@ def _order_breaks(
     return findings
 
 
-def _position_breaks(
+def position_breaks(
     state: PortfolioState,
     remote: ExternalPaperAccountSnapshot,
     mapping: SymbolMapping,
 ) -> tuple[list[ExternalBreak], int]:
     """Compare the book's holdings against the venue's.
+
+    The one position comparison: `reconcile_external` uses it, and so does the
+    paper runtime's operational reconciliation, so the two cannot come to
+    disagree about what a position break is. Every holding is matched by
+    durable identity through the declared mapping — never by display ticker —
+    and quantities are compared exactly.
 
     Args:
         state: The accounting book.
@@ -416,7 +423,7 @@ def reconcile_external(
         The findings and the verdict. Never a repair, and never a modified book.
     """
     findings = _order_breaks(orders, remote_orders, local_filled)
-    position_findings, positions_compared = _position_breaks(state, remote_account, mapping)
+    position_findings, positions_compared = position_breaks(state, remote_account, mapping)
     findings.extend(position_findings)
 
     cash_compared = remote_account.cash is not None
