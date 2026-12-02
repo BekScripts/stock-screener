@@ -1576,7 +1576,10 @@ def test_production_never_rebuilds_the_universe_from_the_provider() -> None:
     runtime_dir = REPO_ROOT / "src" / "stock_screener" / "paper_runtime"
     offenders: list[str] = []
     for path in sorted(runtime_dir.glob("*.py")):
-        if path.name in {"universe.py", "deployment.py"}:
+        # `deployment_plan.py` derives a *candidate* for review and writes it
+        # only to a staging directory (P1-T3); no run imports it, which
+        # `test_no_run_path_module_imports_the_staging_command` pins.
+        if path.name in {"universe.py", "deployment.py", "deployment_plan.py"}:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
