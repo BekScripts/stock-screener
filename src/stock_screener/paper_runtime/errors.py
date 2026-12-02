@@ -45,6 +45,13 @@ class Code:
             strategy never requested, or raised one above the request.
         STATE_DRIFT_SINCE_APPROVAL: Authoritative state moved after approval.
         RISK_POLICY_NOT_BOUND: The runtime names no approved risk policy.
+        FILL_ADMISSION_WOULD_REGRESS: A venue fill takes effect before the last
+            event the book or the execution journal already holds. Nothing of
+            the batch is admitted.
+        FILL_ADMISSION_REFUSED: Accounting would refuse a fill of the batch for
+            another reason. Nothing of the batch is admitted.
+        FILLS_AWAITING_SETTLEMENT: Orders already at the venue have not settled
+            into the book, so no new plan is sized against it.
     """
 
     RUNTIME_NOT_BOUND = "RUNTIME_NOT_BOUND"
@@ -94,6 +101,9 @@ class Code:
     """A loaded operator artefact does not digest to the fingerprint the active
     binding names. Tamper, drift or the wrong file; all three fail closed."""
     RUNTIME_IDENTITY_NOT_IN_DEPLOYMENT_UNIVERSE = "RUNTIME_IDENTITY_NOT_IN_DEPLOYMENT_UNIVERSE"
+    FILL_ADMISSION_WOULD_REGRESS = "FILL_ADMISSION_WOULD_REGRESS"
+    FILL_ADMISSION_REFUSED = "FILL_ADMISSION_REFUSED"
+    FILLS_AWAITING_SETTLEMENT = "FILLS_AWAITING_SETTLEMENT"
 
 
 class RuntimeBindingError(RuntimeError):

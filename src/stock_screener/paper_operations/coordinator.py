@@ -1033,6 +1033,16 @@ class PaperOperationsCoordinator:
         except Exception:
             accounting_before = ""
 
+        # Part of reading back local state: an environment that settles orders
+        # an earlier run left at the venue does so now, before the gates judge
+        # the book against the venue. Optional, and asked rather than reached
+        # into — the coordinator learns nothing about fills, it only lets the
+        # environment finish recording what has already happened. A refusal is
+        # the environment's to report through its reconciliation.
+        settle = getattr(self.environment, "settle_outstanding_fills", None)
+        if callable(settle):
+            settle(run_id=run_id, now=now, journal=self._journal, clock=self.clock)
+
         if state is RunState.RECOVERING:
             state = self._advance(run_id, state, RunState.HEALTH_CHECK, "evaluating gates")
 

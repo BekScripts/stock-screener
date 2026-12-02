@@ -178,6 +178,12 @@ def expire_pending_executions(
     for record in store.all():
         if record.status.is_terminal:
             continue
+        if record.status.awaits_settlement:
+            # Its orders reached the venue inside the window. The window was
+            # not missed; the batch has not settled into the book yet, and the
+            # next run's settlement completes it. Recording a miss would report
+            # an execution that happened as one that did not.
+            continue
         session = record.first_execution_session
         if session not in schedule.calendar.sessions:
             continue
