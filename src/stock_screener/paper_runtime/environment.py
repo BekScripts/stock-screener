@@ -227,7 +227,8 @@ class AlphaTraderPaperOperationsEnvironment:
         epoch = self.binding.bootstrap_epoch
         ours = [order for order in working if self._is_runtime_order(order)]
         foreign = [order for order in working if not self._is_runtime_order(order)]
-        comparison = self._compare_positions(self._accounting_state(), tuple(positions))
+        state, book_error = self._accounting_state()
+        comparison = self._compare_positions(state, tuple(positions), book_error=book_error)
         breaks = (
             len(foreign)
             + comparison["unexplained_remote_positions"]
@@ -427,28 +428,32 @@ class AlphaTraderPaperOperationsEnvironment:
         except Exception:
             return ()
 
-    def _accounting_state(self) -> Any:
+    def _accounting_state(self) -> tuple[Any, str]:
         """This runtime's book, replayed from its bound ledger.
 
         Replayed under the bound accounting engine version, which is how a
         `PortfolioState` is produced — a ledger carries records, not a state.
 
         Returns:
-            The `PortfolioState`. An empty state when the ledger cannot be read,
-            which makes every venue position unexplained — the safe direction,
-            since the alternative is reporting a clean reconciliation against a
-            book nobody could open. The integrity check is what reports the
-            unreadable ledger itself.
+            The `PortfolioState` and `""`; or, when the ledger cannot be loaded
+            or replayed, an empty state and the exception's type name. The
+            failure is returned rather than swallowed: the integrity check
+            verifies only the hash chain, so a chain that verifies and a replay
+            that raises would otherwise read as an empty book — and an empty
+            book against an empty venue is a clean verdict nobody earned.
         """
         from stock_screener.portfolio_accounting import PortfolioState, replay
 
         try:
             ledger = self._portfolio_store().load_ledger()
-            return replay(ledger, accounting_version=self.binding.accounting_engine_version)
-        except Exception:
-            return PortfolioState()
+            state = replay(ledger, accounting_version=self.binding.accounting_engine_version)
+        except Exception as exc:
+            return PortfolioState(), type(exc).__name__
+        return state, ""
 
-    def _compare_positions(self, state: Any, positions: tuple[Any, ...]) -> dict[str, Any]:
+    def _compare_positions(
+        self, state: Any, positions: tuple[Any, ...], *, book_error: str = ""
+    ) -> dict[str, Any]:
         """Compare the book's holdings with the venue's, by security.
 
         Every finding of `position_breaks` is counted under exactly one kind,
@@ -464,11 +469,29 @@ class AlphaTraderPaperOperationsEnvironment:
         Args:
             state: The replayed book.
             positions: The venue's `ExternalPosition`s.
+            book_error: The exception type that stopped the book being loaded
+                or replayed, or `""` when it was read.
 
         Returns:
             The counts, the findings, and any reason the comparison could not be
             made at all.
         """
+        if book_error:
+            # Fail closed whatever the venue holds. A book that could not be
+            # read is not an empty book, and comparing against it would report
+            # every match as a break and every absence as agreement.
+            return {
+                "unexplained_remote_positions": len(positions),
+                "position_quantity_mismatches": 0,
+                "missing_remote_positions": 0,
+                "positions_compared": 0,
+                "position_comparison": "BLOCKED_BOOK_UNREADABLE",
+                "position_breaks": [],
+                "blocking_reasons": [
+                    f"{book_error}: the accounting book could not be loaded or replayed, "
+                    "so the positions are not reconciled"
+                ],
+            }
         from stock_screener.execution.external import (
             ExternalPaperAccountSnapshot,
             position_breaks,

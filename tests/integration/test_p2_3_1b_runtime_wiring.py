@@ -892,3 +892,24 @@ def test_an_installed_mapping_that_is_not_the_bound_one_is_refused(runtime: Any)
 
     with pytest.raises(RuntimeBindingError, match="digests to"):
         installed_symbol_mapping(runtime["root"], binding=pinned)
+
+
+@pytest.mark.integration
+def test_a_book_that_cannot_be_replayed_blocks_against_an_empty_venue(
+    runtime: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import stock_screener.portfolio_accounting as accounting
+    from stock_screener.portfolio_accounting import AccountingError
+
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        msg = "an event the state machine refuses"
+        raise AccountingError("EVENT_INVALID", msg)
+
+    monkeypatch.setattr(accounting, "replay", refuse)
+
+    result = reconcile_with(runtime, mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+    assert result["position_comparison"] == "BLOCKED_BOOK_UNREADABLE"
+    assert any("AccountingError" in reason for reason in result["blocking_reasons"])

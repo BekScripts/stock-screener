@@ -306,6 +306,12 @@ venue symbol to a security. If either side holds anything, the verdict is
 `blocking_reasons` names the missing mapping. An empty book against an empty
 account still reconciles.
 
+**Unreadable book, fail closed.** If the ledger cannot be loaded or replayed,
+the verdict is `BREAKS_BLOCKING` whatever the venue holds:
+`position_comparison` is `BLOCKED_BOOK_UNREADABLE` and `blocking_reasons` names
+the exception type. The integrity check verifies only the hash chain, so a
+chain that verifies and a replay that raises is caught here.
+
 Every production construction passes the runtime's bound mapping: `run-due`
 through the composition root, which requires one, and `paper-ops runtime-smoke`
 and `paper-ops soak arm-v2` through `installed_symbol_mapping`, which pins it to
