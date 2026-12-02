@@ -24,9 +24,11 @@ it was handed does not match the records on disk.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from .errors import Code, RuntimeBindingError
+from .settlement import OutstandingOrder, SettlementBand, outstanding_orders, settlement_bands
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,6 +70,9 @@ class AlphaTraderPaperOperationsEnvironment:
         bundle_for: Reads the stored cross-section for a session — the same
             reader the strategy is handed, so the input the gate checks is the
             input the decision would read.
+        settlement: Settles orders already at the venue into the book — the
+            runtime's submission authority, whose `settle` owns the adapter,
+            the fee declaration and the journals. `None` settles nothing.
     """
 
     root: Path
@@ -78,7 +83,9 @@ class AlphaTraderPaperOperationsEnvironment:
     score_as_of: str = ""
     slot: Any = None
     bundle_for: Any = None
+    settlement: Any = None
     _account: Any = field(default=None, init=False, repr=False)
+    _settlement_refusal: str = field(default="", init=False, repr=False)
 
     @property
     def version(self) -> str:
@@ -200,6 +207,82 @@ class AlphaTraderPaperOperationsEnvironment:
             "trading_blocked": bool(getattr(account, "trading_blocked", False)),
         }
 
+    def settle_outstanding_fills(
+        self, *, run_id: str, now: str, journal: Any = None, clock: Any = None
+    ) -> dict[str, Any]:
+        """Settle orders an earlier run left at the venue, before anything is judged.
+
+        Called by the coordinator at the start of every run, so a batch that
+        settled after the run that sent it reaches the book before this run's
+        reconciliation compares the book with the venue. Booking what the venue
+        already filled is not a broker mutation, so it happens in every mode.
+
+        A refusal is held rather than raised: the reconciliation then reports
+        it as a blocking reason, so the run is blocked by name and the book is
+        left exactly as it was.
+
+        Args:
+            run_id: The run.
+            now: The operational instant.
+            journal: The operations journal, for the fill records.
+            clock: The operational clock.
+
+        Returns:
+            The settlement outcome, or the refusal.
+        """
+        self._settlement_refusal = ""
+        if self.settlement is None:
+            return {"settled": None, "detail": "no settlement authority is composed"}
+        if not self._outstanding_orders():
+            return {"settled": True, "detail": "no order awaits settlement"}
+        # The gates have not run yet, so the venue is proven here before
+        # anything it says reaches the book. An unproven or unreachable venue
+        # settles nothing and is left for the health gate to report.
+        try:
+            proven = bool(self.prove_paper_environment().get("proven", False))
+        except Exception:
+            proven = False
+        if not proven:
+            return {"settled": None, "detail": "the paper venue is not proven; nothing settled"}
+        for attribute, value in (("journal", journal), ("clock", clock)):
+            if value is not None and getattr(self.settlement, attribute, None) is None:
+                setattr(self.settlement, attribute, value)
+        try:
+            outcome = self.settlement.settle(binding=self.binding, run_id=run_id, now=now)
+            if outcome.settled:
+                self._complete_settled_decisions(now=now)
+        except RuntimeBindingError as exc:
+            self._settlement_refusal = str(exc)
+            return {"settled": False, "refusal": self._settlement_refusal}
+        except Exception as exc:
+            # Fail closed through the reconciliation rather than crash the run:
+            # a settlement that could not run leaves the book short of the venue,
+            # and that has to block rather than read as agreement.
+            self._settlement_refusal = f"{type(exc).__name__}: settlement did not complete"
+            return {"settled": False, "refusal": self._settlement_refusal}
+        result: dict[str, Any] = outcome.as_json()
+        return result
+
+    def _complete_settled_decisions(self, *, now: str) -> None:
+        """Mark a decision complete once every order of its batch has settled.
+
+        `EXECUTION_SUBMITTED` exists for exactly this: the orders reached the
+        venue and the book was still owed their fills. Called only when no
+        order is outstanding, so nothing of any batch is still owed.
+        """
+        from .decisions import DecisionStatus, StrategyDecisionStore
+
+        store = StrategyDecisionStore(self.root)
+        for record in store.all():
+            if record.status.awaits_settlement:
+                store.update(
+                    record.advanced(
+                        DecisionStatus.EXECUTION_COMPLETED,
+                        at=now,
+                        why="every order of its batch settled into the book",
+                    )
+                )
+
     def reconcile(self) -> dict[str, Any]:
         """Reconcile the three records for this runtime's epoch.
 
@@ -214,7 +297,11 @@ class AlphaTraderPaperOperationsEnvironment:
         through the bound symbol mapping and compared with the book's holding
         under that key, exactly, by `position_breaks` — the same comparison
         `reconcile_external` uses. Each kind of position break is counted on its
-        own, and every one blocks.
+        own, and every one blocks — except a difference an outstanding order
+        explains. While the runtime's orders have not settled into the book,
+        the venue may lead it on their securities by up to their quantity, and
+        that is reported as pending against those orders rather than as a
+        break. Once they settle, any remaining difference is a break.
 
         Returns:
             The three-way verdict, whether the run may execute, and the counts
@@ -233,10 +320,23 @@ class AlphaTraderPaperOperationsEnvironment:
         positions = self.adapter.positions_evidence().value
         working = self.adapter.open_orders_evidence().value
         epoch = self.binding.bootstrap_epoch
-        ours = [order for order in working if self._is_runtime_order(order)]
-        foreign = [order for order in working if not self._is_runtime_order(order)]
+        owned = self._owned_client_ids()
+        ours = [order for order in working if self._is_runtime_order(order, owned)]
+        foreign = [order for order in working if not self._is_runtime_order(order, owned)]
         state, book_error = self._accounting_state()
-        comparison = self._compare_positions(state, tuple(positions), book_error=book_error)
+        outstanding = self._outstanding_orders()
+        comparison = self._compare_positions(
+            state,
+            tuple(positions),
+            book_error=book_error,
+            bands=settlement_bands(outstanding),
+        )
+        blocking_reasons = list(comparison["blocking_reasons"])
+        if self._settlement_refusal:
+            blocking_reasons.append(
+                f"fill settlement refused: {self._settlement_refusal}. The book is "
+                "unchanged and the positions are not reconciled"
+            )
         breaks = (
             len(foreign)
             + comparison["unexplained_remote_positions"]
@@ -249,9 +349,16 @@ class AlphaTraderPaperOperationsEnvironment:
         # no resolution *is* an unresolved remote state. This was a hardcoded
         # `False` while the evidence sat on disk unread.
         unresolved = self._unresolved_submissions()
-        clean = breaks == 0 and not unresolved and not comparison["blocking_reasons"]
+        clean = breaks == 0 and not unresolved and not blocking_reasons
+        verdict = (
+            "BREAKS_BLOCKING"
+            if not clean
+            else "PENDING_SETTLEMENT"
+            if outstanding
+            else "RECONCILED"
+        )
         return {
-            "verdict": "RECONCILED" if clean else "BREAKS_BLOCKING",
+            "verdict": verdict,
             # Never executable with a submission whose fate is unknown: a clean
             # verdict there is exactly what would let the next run submit over
             # an order the venue may already hold.
@@ -265,7 +372,10 @@ class AlphaTraderPaperOperationsEnvironment:
             "positions_compared": comparison["positions_compared"],
             "position_comparison": comparison["position_comparison"],
             "position_breaks": comparison["position_breaks"],
-            "blocking_reasons": comparison["blocking_reasons"],
+            "blocking_reasons": blocking_reasons,
+            "pending_settlement_orders": sorted(row.order_id for row in outstanding),
+            "positions_pending_settlement": comparison["positions_pending_settlement"],
+            "pending_position_findings": comparison["pending_position_findings"],
             "runtime_open_orders": len(ours),
             # Named rather than silently absent. The reviewed three-way
             # comparison in `reconcile_external` needs the submitted orders and
@@ -481,6 +591,19 @@ class AlphaTraderPaperOperationsEnvironment:
         except Exception:
             return ()
 
+    def _outstanding_orders(self) -> tuple[OutstandingOrder, ...]:
+        """The runtime's orders that have not settled into the book.
+
+        Returns:
+            The outstanding orders, or none when the execution journal cannot be
+            read — which grants no tolerance, so every difference stays a break.
+        """
+        try:
+            derived = self._execution_store().load_journal().derive()
+        except Exception:
+            return ()
+        return outstanding_orders(derived)
+
     def _accounting_state(self) -> tuple[Any, str]:
         """This runtime's book, replayed from its bound ledger.
 
@@ -505,7 +628,12 @@ class AlphaTraderPaperOperationsEnvironment:
         return state, ""
 
     def _compare_positions(
-        self, state: Any, positions: tuple[Any, ...], *, book_error: str = ""
+        self,
+        state: Any,
+        positions: tuple[Any, ...],
+        *,
+        book_error: str = "",
+        bands: dict[tuple[str, int], SettlementBand] | None = None,
     ) -> dict[str, Any]:
         """Compare the book's holdings with the venue's, by security.
 
@@ -524,6 +652,9 @@ class AlphaTraderPaperOperationsEnvironment:
             positions: The venue's `ExternalPosition`s.
             book_error: The exception type that stopped the book being loaded
                 or replayed, or `""` when it was read.
+            bands: Per security, how far the venue may lead the book while
+                outstanding orders settle. A finding within its band is
+                pending, not a break.
 
         Returns:
             The counts, the findings, and any reason the comparison could not be
@@ -544,6 +675,8 @@ class AlphaTraderPaperOperationsEnvironment:
                     f"{book_error}: the accounting book could not be loaded or replayed, "
                     "so the positions are not reconciled"
                 ],
+                "positions_pending_settlement": 0,
+                "pending_position_findings": [],
             }
         from stock_screener.execution.external import (
             ExternalPaperAccountSnapshot,
@@ -574,20 +707,39 @@ class AlphaTraderPaperOperationsEnvironment:
                 ),
                 "position_breaks": [],
                 "blocking_reasons": reasons,
+                "positions_pending_settlement": 0,
+                "pending_position_findings": [],
             }
 
         # The snapshot only carries the positions into the reviewed comparison,
         # which reads nothing else from it; the account id is never reported.
         remote = ExternalPaperAccountSnapshot(account_id="", positions=positions)
         findings, compared = position_breaks(state, remote, self.mapping)
-        at_venue = {
-            self.mapping.identity_key_for(row.symbol)
-            for row in positions
-            if self.mapping.knows_symbol(row.symbol)
-        }
+        venue_held: dict[tuple[str, int], Decimal] = {}
+        for row in positions:
+            if self.mapping.knows_symbol(row.symbol):
+                key = self.mapping.identity_key_for(row.symbol)
+                venue_held[key] = venue_held.get(key, Decimal(0)) + Decimal(row.quantity)
+        at_venue = set(venue_held)
         labels = {f"{kind}:{identity_id}": (kind, identity_id) for kind, identity_id in held}
+        bands = bands or {}
+        securities = {f"{kind}:{identity_id}": (kind, identity_id) for kind, identity_id in bands}
         unexplained = mismatched = missing = 0
+        breaks: list[Any] = []
+        pending: list[dict[str, Any]] = []
         for finding in findings:
+            security = securities.get(finding.subject)
+            band = bands.get(security) if security is not None else None
+            if band is not None and security is not None:
+                book = held[security].quantity if security in held else Decimal(0)
+                difference = venue_held.get(security, Decimal(0)) - Decimal(book)
+                if band.admits(difference):
+                    # Explained by orders that have not settled: pending
+                    # against them, not a break. A difference outside what
+                    # they could explain still is one.
+                    pending.append({**finding.as_json(), "pending_orders": list(band.order_ids)})
+                    continue
+            breaks.append(finding)
             key = labels.get(finding.subject)
             if key is None:
                 # An unmapped venue symbol, or a mapped identity the book does
@@ -603,11 +755,13 @@ class AlphaTraderPaperOperationsEnvironment:
             "missing_remote_positions": missing,
             "positions_compared": compared,
             "position_comparison": "BY_SECURITY_THROUGH_SYMBOL_MAPPING",
-            "position_breaks": [finding.as_json() for finding in findings],
+            "position_breaks": [finding.as_json() for finding in breaks],
             "blocking_reasons": [],
+            "positions_pending_settlement": len(pending),
+            "pending_position_findings": pending,
         }
 
-    def _is_runtime_order(self, order: Any) -> bool:
+    def _is_runtime_order(self, order: Any, owned: frozenset[str] = frozenset()) -> bool:
         """Whether a working order was minted by this runtime.
 
         A client order id this adapter derived is the only evidence of
@@ -615,14 +769,40 @@ class AlphaTraderPaperOperationsEnvironment:
         shared paper account is a real possibility and is exactly what the
         unexpected-order gate exists to catch.
 
+        The adapter derives a client id from the local order id alone, as
+        `ssx1-` and a digest, so it carries no runtime prefix. It was matched
+        against the runtime id, which no derived id ever starts with, so every
+        order this runtime left working at the venue counted as somebody
+        else's. Ownership is now the derived id of an order in this runtime's
+        own execution journal.
+
         Args:
             order: An external order.
+            owned: The client ids derived from this runtime's journalled orders.
 
         Returns:
-            True only when the adapter recognises the client order id.
+            True only when the client order id is one this runtime derived.
         """
         client_id = str(getattr(order, "client_order_id", "") or "")
-        return bool(client_id) and client_id.startswith(self.binding.runtime_id)
+        return bool(client_id) and client_id in owned
+
+    def _owned_client_ids(self) -> frozenset[str]:
+        """The client order ids this runtime derived for its journalled orders.
+
+        Returns:
+            The ids, or none when the journal or the adapter cannot say — which
+            treats every working order as foreign, the fail-closed reading.
+        """
+        from stock_screener.execution.external import client_order_id_for
+
+        try:
+            limit = int(self.adapter.binding.capabilities.client_order_id_limit)
+            derived = self._execution_store().load_journal().derive()
+            return frozenset(
+                client_order_id_for(order_id, limit=limit) for order_id in derived.statuses
+            )
+        except Exception:
+            return frozenset()
 
     def manifest(self) -> dict[str, Any]:
         """Describe what this environment is bound to. Carries no credential."""
