@@ -19,7 +19,7 @@ The current evidence is encouraging but not proof:
 - a flat cost model.
 
 See *What the evidence does not show* on the
-[project state](../PROJECT_STATE.md) page.
+[project state](../../PROJECT_STATE.md) page.
 
 ## E-T1 — Reproduce the frozen backtest (owner + orchestrator)
 
