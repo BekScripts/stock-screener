@@ -11,11 +11,12 @@ implemented, reviewed and merged is in the [task protocol](protocol.md).
 
 **Status values:** `ready` (specified, can start), `draft` (the orchestrator
 refines it before it starts), `blocked` (waits on a dependency), `in progress`,
-`in review`, `merged` (or `done` for owner tasks), `owner` (waiting on a
-decision from the owner).
+`in review`, `approved` (reviewed and recommended; waiting for the owner to
+merge), `merged` (or `done` for owner tasks), `owner` (waiting on a decision
+from the owner).
 
-**Executor values:** `agent` (implementing agent, reviewed and merged by the
-orchestrator), `owner` (only the owner can do it), `orchestrator`.
+**Executor values:** `agent` (implementing agent, reviewed by the orchestrator,
+merged by the owner), `owner` (only the owner can do it), `orchestrator`.
 
 ## Phase 1 — Unblock the first cycle
 

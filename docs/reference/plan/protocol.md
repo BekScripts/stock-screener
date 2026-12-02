@@ -9,8 +9,8 @@ How a task in this plan goes from a file to merged code. Three roles:
 
 | Role | Who | Does |
 | --- | --- | --- |
-| **Owner** | Aziz | Makes the decisions only an owner can: money, credentials, approvals, arming, anything on a real account. Can revoke any delegation below. |
-| **Orchestrator** | The Claude session the owner handed the project to | Picks the next task, starts an implementing agent, reviews its PR, merges or sends it back, keeps the plan's status current. |
+| **Owner** | Aziz | **Merges every PR.** Makes the decisions only an owner can: money, credentials, approvals, arming, anything on a real account. |
+| **Orchestrator** | The Claude session the owner handed the project to | Picks the next task, starts an implementing agent, reviews its PR, sends it back or recommends it to the owner for merge, keeps the plan's status current. Never merges. |
 | **Implementing agent** | A Claude agent started for one task | Implements exactly one task and opens one PR with a report. |
 
 Tasks are listed with their status in the [plan index](index.md). Each task's
@@ -150,21 +150,15 @@ Post the verdict as a PR comment, with findings.
 
 | Verdict | Then |
 | --- | --- |
-| `APPROVE` | Merge with a merge commit. Set the task to `merged` in the index, and update `PROJECT_STATE.md` if the task cleared a blocker. |
+| `APPROVE` | Post the verdict with "recommended for merge", set the task to `approved` in the index, and tell the owner. After the owner merges, set it to `merged` and update `PROJECT_STATE.md` if the task cleared a blocker. |
 | `CHANGES_REQUESTED` | List each finding with file and line. Send the agent back to the same branch. Re-review from step 1. |
 | `HUMAN_REQUIRED` | Stop. Set the task to `owner` and ask the owner the specific question, with options. |
 | `ARCHITECTURE_BLOCKED` | Stop. Write the decision as two or three options with their trade-offs, and ask the owner. |
 
 ### Merge authority
 
-The owner delegated merging to the orchestrator on 2026-12-01, for PRs that
-implement a task in this plan whose executor is `agent`, after an `APPROVE`
-verdict and green CI. The orchestrator does **not** merge:
-
-- anything that changes the live-trading boundary, credentials handling,
-  `.github/workflows/`, or a frozen decision;
-- anything whose review raised `HUMAN_REQUIRED` or `ARCHITECTURE_BLOCKED`;
-- its own changes to this protocol or to the review contract.
-
-Those wait for the owner. The owner can revoke or narrow this delegation at any
-time by editing this section.
+**Only the owner merges.** The owner decided this on 2026-12-01, replacing a
+delegation to the orchestrator recorded earlier the same day. The orchestrator
+reviews, posts its verdict on the PR, and recommends; the owner reads the
+verdict and merges, or doesn't. No agent and no orchestrator merges a PR,
+including the orchestrator's own documentation PRs.
