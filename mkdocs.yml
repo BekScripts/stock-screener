@@ -56,18 +56,31 @@ nav:
       - Plan:
           - Plan: reference/plan/index.md
           - Task protocol: reference/plan/protocol.md
-          - "P1-T1 Reconcile by security": reference/plan/phase-1/P1-T1-reconcile-by-security.md
-          - "P1-T2 Required-inputs gate": reference/plan/phase-1/P1-T2-required-inputs-gate.md
-          - "P1-T3 Deployment plan command": reference/plan/phase-1/P1-T3-deployment-plan-command.md
-          - "P1-T4 Deployment install command": reference/plan/phase-1/P1-T4-deployment-install-command.md
-          - "P1-T5 Durable order record": reference/plan/phase-1/P1-T5-durable-order-record.md
-          - "P1-T6 Scheduler kit": reference/plan/phase-1/P1-T6-scheduler-kit.md
-          - "P1-T7 Operator runbook": reference/plan/phase-1/P1-T7-operator-runbook.md
-          - "P1-T8 End-to-end cycle test": reference/plan/phase-1/P1-T8-end-to-end-cycle-test.md
-          - Phase 2 — Install and rehearse: reference/plan/phase-2.md
-          - Phase 3 — The first paper cycle: reference/plan/phase-3.md
-          - "P3-T3 Monthly report": reference/plan/phase-3/P3-T3-monthly-report.md
-          - Evidence track: reference/plan/evidence.md
+          - Phase 1 — Unblock the first cycle:
+              - Overview: reference/plan/phase-1/index.md
+              - "P1-T1 Reconcile by security": reference/plan/phase-1/P1-T1-reconcile-by-security.md
+              - "P1-T2 Required-inputs gate": reference/plan/phase-1/P1-T2-required-inputs-gate.md
+              - "P1-T3 Deployment plan command": reference/plan/phase-1/P1-T3-deployment-plan-command.md
+              - "P1-T4 Deployment install command": reference/plan/phase-1/P1-T4-deployment-install-command.md
+              - "P1-T5 Durable order record": reference/plan/phase-1/P1-T5-durable-order-record.md
+              - "P1-T6 Scheduler kit": reference/plan/phase-1/P1-T6-scheduler-kit.md
+              - "P1-T7 Operator runbook": reference/plan/phase-1/P1-T7-operator-runbook.md
+              - "P1-T8 End-to-end cycle test": reference/plan/phase-1/P1-T8-end-to-end-cycle-test.md
+          - Phase 2 — Install and rehearse:
+              - Overview: reference/plan/phase-2/index.md
+              - "P2-T1 Choose the machine": reference/plan/phase-2/P2-T1-choose-the-machine.md
+              - "P2-T2 Time the daily data run": reference/plan/phase-2/P2-T2-time-the-daily-data-run.md
+              - "P2-T3 Stage and approve the deployment": reference/plan/phase-2/P2-T3-stage-review-and-approve-the-deployment.md
+              - "P2-T4 Install and rebind": reference/plan/phase-2/P2-T4-install-and-rebind.md
+              - "P2-T5 Schedule and observe": reference/plan/phase-2/P2-T5-schedule-and-observe.md
+              - "P2-T6 Go/no-go": reference/plan/phase-2/P2-T6-go-no-go-2026-12-28.md
+          - Phase 3 — The first paper cycle:
+              - Overview: reference/plan/phase-3/index.md
+              - "P3-T1 Switch to paper and arm": reference/plan/phase-3/P3-T1-switch-to-paper-execution-and-arm.md
+              - "P3-T2 Watch the cycle": reference/plan/phase-3/P3-T2-watch-the-cycle.md
+              - "P3-T3 Monthly report": reference/plan/phase-3/P3-T3-monthly-report.md
+          - Phase 4 — Three clean months: reference/plan/phase-4/index.md
+          - Evidence track: reference/plan/evidence/index.md
       - Phase log: reference/state/phase-log.md
       - Frozen decisions: reference/state/frozen-decisions.md
       - Known limitations: reference/state/known-limitations.md

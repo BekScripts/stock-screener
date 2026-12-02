@@ -18,7 +18,7 @@ from the owner).
 **Executor values:** `agent` (implementing agent, reviewed by the orchestrator,
 merged by the owner), `owner` (only the owner can do it), `orchestrator`.
 
-## Phase 1 — Unblock the first cycle
+## [Phase 1 — Unblock the first cycle](phase-1/index.md)
 
 Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 
@@ -33,33 +33,32 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
 | [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | ready |
 
-## Phase 2 — Install and rehearse
+## [Phase 2 — Install and rehearse](phase-2/index.md)
 
 The owner runs the Phase 1 tools on the real machine; the orchestrator reviews
 every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-28**.
-Details: [Phase 2](phase-2.md).
 
 | ID | Task | Executor | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| P2-T1 | Choose the machine that runs at 09:35 and 16:00 ET | owner | — | owner |
-| P2-T2 | Time the daily data run on the real universe | owner | — | blocked |
-| P2-T3 | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3 | blocked |
-| P2-T4 | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
-| P2-T5 | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P2-T1, P2-T4 | blocked |
-| P2-T6 | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |
+| [P2-T1](phase-2/P2-T1-choose-the-machine.md) | Choose the machine that runs at 09:35 and 16:00 ET | owner | — | owner |
+| [P2-T2](phase-2/P2-T2-time-the-daily-data-run.md) | Time the daily data run on the real universe | owner | — | blocked |
+| [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3 | blocked |
+| [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
+| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P2-T1, P2-T4 | blocked |
+| [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |
 
-## Phase 3 — The first paper cycle
+## [Phase 3 — The first paper cycle](phase-3/index.md)
 
 Decision 2026-12-31 at the close, execution 2027-01-04, first reconciliation
-2027-01-05. Details: [Phase 3](phase-3.md).
+2027-01-05.
 
 | ID | Task | Executor | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| P3-T1 | Switch to paper execution and arm | owner | P2-T6 | blocked |
-| P3-T2 | Watch the cycle; review every artefact it writes | owner + orchestrator | P3-T1 | blocked |
+| [P3-T1](phase-3/P3-T1-switch-to-paper-execution-and-arm.md) | Switch to paper execution and arm | owner | P2-T6 | blocked |
+| [P3-T2](phase-3/P3-T2-watch-the-cycle.md) | Watch the cycle; review every artefact it writes | owner + orchestrator | P3-T1 | blocked |
 | [P3-T3](phase-3/P3-T3-monthly-report.md) | A monthly performance report: paper against SPY and the backtest | agent | P1-T5 | draft |
 
-## Phase 4 — Three clean months
+## [Phase 4 — Three clean months](phase-4/index.md)
 
 January, February and March 2027 decisions. Each month: the orchestrator
 reviews the cycle and the monthly report; any defect becomes a new Phase 4 task
@@ -72,11 +71,11 @@ them finish with no safety incident and no hand repair.
 | P4-T2 | February cycle review | orchestrator | P4-T1 | blocked |
 | P4-T3 | March cycle review | orchestrator | P4-T2 | blocked |
 
-## Evidence track — does the strategy actually work?
+## [Evidence track — does the strategy actually work?](evidence/index.md)
 
 Runs alongside everything above and places no orders. This, not the
 engineering, decides whether real money is ever justified. Details:
-[Evidence](evidence.md).
+[the evidence track page](evidence/index.md).
 
 | ID | Task | Executor | Depends on | Status |
 | --- | --- | --- | --- | --- |
