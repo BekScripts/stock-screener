@@ -24,14 +24,14 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 
 | ID | Task | Executor | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [P1-T1](phase-1/P1-T1-reconcile-by-security.md) | Reconcile the book to the broker by security, with quantities | agent | — | in review (#27) |
+| [P1-T1](phase-1/P1-T1-reconcile-by-security.md) | Reconcile the book to the broker by security, with quantities | agent | — | merged (#27) |
 | [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | ready |
 | [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | ready |
 | [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds | agent | P1-T3 | blocked |
-| [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | blocked |
+| [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | ready |
 | [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | blocked |
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
-| [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | blocked |
+| [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | ready |
 
 ## Phase 2 — Install and rehearse
 

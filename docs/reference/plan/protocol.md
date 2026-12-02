@@ -11,10 +11,36 @@ How a task in this plan goes from a file to merged code. Three roles:
 | --- | --- | --- |
 | **Owner** | Aziz | **Merges every PR.** Makes the decisions only an owner can: money, credentials, approvals, arming, anything on a real account. |
 | **Orchestrator** | The Claude session the owner handed the project to | Picks the next task, starts an implementing agent, reviews its PR, sends it back or recommends it to the owner for merge, keeps the plan's status current. Never merges. |
-| **Implementing agent** | A Claude agent started for one task | Implements exactly one task and opens one PR with a report. |
+| **Implementing agent** | A Claude Code agent the owner starts in VS Code, on the owner's machine, for one task | Implements exactly one task and opens one PR with a report. |
 
 Tasks are listed with their status in the [plan index](index.md). Each task's
 **Executor** line says who does it: `agent`, `owner` or `orchestrator`.
+
+## Starting a task (owner)
+
+The orchestrator tells the owner which task is next. The owner opens the
+repository in VS Code, starts a new Claude Code conversation, and pastes this,
+with the task ID filled in:
+
+```text
+Implement plan task <TASK-ID> in this repository.
+
+1. Read docs/reference/plan/protocol.md and follow it exactly. Your task file
+   is in docs/reference/plan/ (the plan index links it).
+2. Before anything else, run `git status`. If there are uncommitted changes,
+   stop and tell me. Then `git fetch origin main` and create the branch named
+   in the task file from origin/main.
+3. This is my own machine. Never read, print or use values from .env or any
+   broker key. Never run paper-ops, prospective, deployment, execution or any
+   other command against the real runtime, the paper account, .operations/,
+   .evidence/ or the research databases. Tests only; they isolate themselves.
+4. Never merge, never force-push, never push to main.
+5. When you are done, or if you hit a stop condition, reply with the report
+   from the protocol's template, and the PR link if you opened one.
+```
+
+When the agent finishes, the owner pastes its report, or just the PR link, to
+the orchestrator, which reviews it.
 
 ## For the implementing agent
 
