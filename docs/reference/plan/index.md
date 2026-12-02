@@ -26,14 +26,29 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | --- | --- | --- | --- | --- |
 | [P1-T1](phase-1/P1-T1-reconcile-by-security.md) | Reconcile the book to the broker by security, with quantities | agent | — | merged (#27) |
 | [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | merged (#33) |
-| [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | ready |
-| [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds | agent | P1-T3 | blocked |
+| [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | merged (#39) |
+| [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds (revised 2026-12-02: V1 → V4 by `revise_deployment`) | agent | P1-T3 | ready |
 | [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | ready |
-| [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | blocked |
+| [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | ready |
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
-| [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | approved (#35) |
-| [P1-T9](phase-1/P1-T9-run-due-refusals.md) | `run-due` reports a strategy refusal as a blocked run, with its cause | agent | P1-T2 | ready |
-| [P1-T10](phase-1/P1-T10-admit-every-fill-in-order.md) | **Admit every fill, in time order, including late ones** (priority) | agent | P1-T8 | blocked |
+| [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | merged (#35) |
+| [P1-T9](phase-1/P1-T9-run-due-refusals.md) | `run-due` reports a strategy refusal as a blocked run, with its cause | agent | P1-T2 | merged (#38) |
+| [P1-T10](phase-1/P1-T10-admit-every-fill-in-order.md) | **Admit every fill, in time order, including late ones** (priority) | agent | P1-T8 | merged (#37) |
+| [P1-T11](phase-1/P1-T11-draft-the-deployment-grant.md) | Draft the strategy grant for a staged universe | agent | P1-T3 | ready |
+
+### Follow-ups found in review
+
+Small defects found while reviewing Phase 1 PRs. None blocks the first cycle.
+Each becomes a task when it is scheduled.
+
+| ID | Found in | What |
+| --- | --- | --- |
+| F-1 | #37 (P1-T10) | The run report's `orders_filled` now counts fills admitted in that run, so a batch that settles in a later run reports 0. Rename it, e.g. `fills_admitted`. |
+| F-2 | #37 (P1-T10) | An order the venue reports terminal in a state the lifecycle cannot reach stays outstanding, and every later plan is refused with `FILLS_AWAITING_SETTLEMENT`, with no incident raised. Raise one. |
+| F-3 | #37 (P1-T10) | `settle_outstanding_fills` sets `journal` and `clock` on the submission authority when they are `None`; pass them in instead. |
+| F-4 | #38 (P1-T9) | A `RuntimeBindingError` from the planner (e.g. `FILLS_AWAITING_SETTLEMENT`) still escapes the coordinator without a `BLOCKED` record in the run journal. |
+| F-5 | #39 (P1-T3) | A reviewed artefact that is not valid JSON raises `JSONDecodeError` with a traceback instead of `DEPLOYMENT_STAGING_REFUSED`. |
+| F-6 | #38, #39 | Intermediate commits that do not pass `make check` on their own. Ask implementing agents to keep every commit green. |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
@@ -44,7 +59,7 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-28**.
 | --- | --- | --- | --- | --- |
 | [P2-T1](phase-2/P2-T1-choose-the-machine.md) | Choose the machine that runs at 09:35 and 16:00 ET | owner | — | owner |
 | [P2-T2](phase-2/P2-T2-time-the-daily-data-run.md) | Time the daily data run on the real universe | owner | — | blocked |
-| [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3 | blocked |
+| [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3, P1-T11 | blocked |
 | [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
 | [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P1-T9, P2-T1, P2-T4 | blocked |
 | [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |

@@ -20,6 +20,7 @@ uv run scripts/verify_operator_runtime.py > after.txt
 
 Send both outputs. The orchestrator checks:
 
-- the binding moved from V1 to V4;
+- the binding moved from V1 to V4 directly, with no V2 or V3 in between, and the
+  account binding digest carried across unchanged;
 - all six artefacts are present;
 - nothing else changed.

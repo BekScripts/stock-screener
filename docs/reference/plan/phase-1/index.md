@@ -29,8 +29,9 @@ status.
 - [P1-T9 — `run-due` reports a strategy refusal as a blocked run, with its cause](P1-T9-run-due-refusals.md)
 - [P1-T3 — A read-only command that stages a deployment for review](P1-T3-deployment-plan-command.md)
 - [P1-T4 — A command that installs a reviewed deployment and rebinds](P1-T4-deployment-install-command.md)
+- [P1-T11 — Draft the strategy grant for a staged universe](P1-T11-draft-the-deployment-grant.md)
 - [P1-T5 — Record orders and fills durably; compare the journal](P1-T5-durable-order-record.md)
 - [P1-T6 — A scheduler kit for the operator's Mac](P1-T6-scheduler-kit.md)
 - [P1-T7 — The operator runbook](P1-T7-operator-runbook.md)
 
-**Done when** all ten are merged and `make check` passes on `main`.
+**Done when** all eleven are merged and `make check` passes on `main`.
