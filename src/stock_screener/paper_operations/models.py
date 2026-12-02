@@ -377,12 +377,17 @@ class OperationalInput:
             never the operational clock.
         source_fingerprint: What produced it. Empty when it could not be read.
         policy: How old it may be, or which session it must describe.
+        missing_reason: Why it could not be read, in words an operator can act
+            on, when the environment knows. Empty for an input that was read,
+            and for one whose environment does not say. Reported by the
+            presence check; not part of the frozen input record.
     """
 
     name: str
     as_of: str
     source_fingerprint: str
     policy: FreshnessPolicy | SessionFreshnessPolicy
+    missing_reason: str = ""
 
     def age_seconds(self, now: str) -> float:
         """How old this input is at a given instant.
