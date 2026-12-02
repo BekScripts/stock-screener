@@ -124,7 +124,9 @@ def _count(database_path: Path, table: str) -> int:
 
 
 @pytest.fixture
-def scored_cli(tmp_path: Path, cli_database: Path, monkeypatch: pytest.MonkeyPatch) -> CliRunner:
+def scored_cli(
+    tmp_path: Path, cli_database: Path, monkeypatch: pytest.MonkeyPatch, scoring_clock: date
+) -> CliRunner:
     """Point the CLI at a temporary database and score the fixture into it."""
     fixture_path = tmp_path / "universe.json"
     fixture_path.write_text(json.dumps(FIXTURE), encoding="utf-8")

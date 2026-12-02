@@ -117,8 +117,7 @@ def test_stale_clean_comment_does_not_approve_current_head(tmp_path: Path) -> No
         "created_at": "2026-10-23T19:01:00Z",
         "user": _bot(),
         "body": (
-            "Codex Review: Didn't find any major issues. 👍\n\n"
-            "**Reviewed commit:** `1234567890`"
+            "Codex Review: Didn't find any major issues. 👍\n\n**Reviewed commit:** `1234567890`"
         ),
     }
 
@@ -251,7 +250,6 @@ def test_summary_does_not_mix_completed_old_head_with_pending_current_head(
     assert result == {"status": "WAITING"}
 
 
-
 def test_abbreviated_sha_cannot_approve_a_different_head_with_same_prefix(
     tmp_path: Path,
 ) -> None:
@@ -301,8 +299,7 @@ def test_newer_body_only_stop_finding_blocks_older_clean_comment(
         "created_at": "2026-10-23T18:59:00Z",
         "user": _bot(),
         "body": (
-            "Codex Review: Didn't find any major issues. 👍\n\n"
-            f"**Reviewed commit:** `{HEAD}`"
+            f"Codex Review: Didn't find any major issues. 👍\n\n**Reviewed commit:** `{HEAD}`"
         ),
     }
     review = _review(submitted_at="2026-10-23T19:00:00Z")

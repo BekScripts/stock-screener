@@ -1,16 +1,34 @@
-# stock-screener — Compounder Radar
+# stock-screener — Compounder Radar and AlphaTrader
 
-> Scans U.S. equities and produces a short list worth researching.
+> A stock screener, and an automated trading system being built on top of it.
+
+| Layer | What it does | Status |
+| --- | --- | --- |
+| **Compounder Radar** | Scans U.S. equities, scores them, ranks them and writes cited research | Complete |
+| **AlphaTrader** | Turns that score into a portfolio and trades it through a broker without a person in the loop | Under construction — paper account only, not turned on |
+
+The goal is a system that trades by itself. **It does not do that yet**: no
+unattended trading cycle has completed, and the real paper runtime is not
+armed. Whether the strategy beats an index fund is also not established — the
+backtest is encouraging and is not proof.
+
+**Live trading is absent, not disabled.** There is no live endpoint, no
+`USE_LIVE` flag, no `--live` option and no fallback path: a live environment is
+refused at construction. No configuration value can unlock it.
+
+- [Project state](docs/reference/PROJECT_STATE.md) — one page on what works and
+  what does not. Read it before working here.
+- [Roadmap](docs/reference/roadmap.md) — the milestones, in order
+
+## The screener — what exists today
 
 Compounder Radar answers one question:
 
 > Which stocks deserve deeper research because they show strong or improving
 > growth, reasonable financial quality, and enough liquidity to be investable?
 
-It is not a trading system and it does not predict prices. It reduces thousands
-of listings to a small group, and explains what it saw.
-
-## Scope — what exists today
+It does not predict prices. It reduces thousands of listings to a small group,
+and explains what it saw.
 
 The MVP was built in four phases and all four are complete: data in, a ranked
 and explainable shortlist out, AI research that cites its evidence, and a
@@ -63,6 +81,37 @@ it answers `UNKNOWN` rather than sounding informative. See the
 [Phase 3 brief](docs/reference/project-phases/phase3.md) for the full workflow,
 the guardrails and the known limitations.
 
+## The trading system — what exists today
+
+One strategy: on the last session of each month, hold the top tenth of eligible
+companies by CompounderScore, equally weighted, long only.
+
+```text
+CompounderScore  →  Strategy  →  Portfolio construction  →  Risk engine
+                                                                 ↓
+     Reconciliation  ←  Accounting books  ←  Alpaca paper  ←  Execution engine
+```
+
+| Built | Not yet true |
+| --- | --- |
+| A point-in-time research dataset and a backtest harness | Evidence that the strategy has an edge |
+| One backtested strategy, with its limits recorded | A completed unattended trading cycle |
+| A forward test that records decisions and places no orders | A forward-test observation — the first is due 2026-12-31 |
+| Portfolio risk engine, accounting books, execution engine | A scheduler: something outside the repository must call `paper-ops run-due` |
+| An Alpaca paper adapter, proven with one authorised order | Live trading, which is refused by construction |
+| A control plane: arming, pause, kill switch, incident log | |
+
+These read state and change nothing:
+
+```bash
+uv run stock-screener strategy show-policy     # the strategy's rules, and its fingerprint
+uv run stock-screener paper-ops status         # armed or not, kill state, last run
+uv run stock-screener paper-ops runtime-status # what the paper runtime is bound to
+```
+
+The research databases and the SEC evidence store are not in this repository,
+so the backtest cannot be reproduced from a fresh clone.
+
 ## Architecture
 
 Two deployables, four shared packages, dependencies pointing one way:
@@ -78,6 +127,9 @@ frontend  →  src/stock_screener  →  packages/*  →  packages/domain
 | `packages/data-access/` | The nine tables, idempotent upserts, and row↔model translation. |
 | `packages/research/` | The AI research contract, prompt and validation. Also zero I/O. |
 | `src/stock_screener/` | Config, logging, ingestion, the scanner, the scoring run, the CLI and the API — the thin layer that wires the rest together. |
+| `src/stock_screener/backtest*/`, `pit/`, `prospective_*/` | AlphaTrader research: point-in-time data, the backtest harness and the forward test. |
+| `src/stock_screener/strategies/`, `portfolio_risk/`, `portfolio_accounting/`, `execution/` | AlphaTrader decisions: the strategy, the risk engine, the books and the execution engine. |
+| `src/stock_screener/paper_operations/`, `paper_runtime/`, `soak_verification/` | AlphaTrader operations: the control plane and the paper runtime. |
 | `frontend/` | The dashboard. Renders what the API returns and calculates nothing. |
 | `migrations/` | Alembic revisions. |
 

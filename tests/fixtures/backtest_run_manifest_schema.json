@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "properties": {
+    "benchmark": {
+      "type": "string"
+    },
+    "code_commit": {
+      "pattern": "^[0-9a-f]{40}$",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "BACKTEST_DATA_CONTRACT_V1"
+    },
+    "dataset_id": {
+      "const": "PIT_RESEARCH_DATASET_V2"
+    },
+    "date_range": {
+      "required": [
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "development_validation_holdout": {
+      "type": "object"
+    },
+    "execution_rule": {
+      "enum": [
+        "CLOSE_SIGNAL_NEXT_SESSION_OPEN"
+      ],
+      "type": "string"
+    },
+    "feature_fingerprints": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "label_fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "metrics": {
+      "type": "object"
+    },
+    "output_fingerprints": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "parameter_sweeps": {
+      "type": "array"
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "price_data_fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "rebalance_rule": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "selection_criterion": {
+      "type": "string"
+    },
+    "strategy_version": {
+      "type": "string"
+    },
+    "terminal_leg_policy": {
+      "type": "string"
+    },
+    "transaction_cost_assumptions": {
+      "type": "object"
+    },
+    "universe_fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "variants_tried": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "run_id",
+    "strategy_version",
+    "code_commit",
+    "dataset_id",
+    "contract_version",
+    "universe_fingerprint",
+    "feature_fingerprints",
+    "price_data_fingerprint",
+    "label_fingerprint",
+    "rebalance_rule",
+    "execution_rule",
+    "transaction_cost_assumptions",
+    "terminal_leg_policy",
+    "date_range",
+    "parameters",
+    "variants_tried",
+    "selection_criterion",
+    "benchmark",
+    "output_fingerprints"
+  ],
+  "title": "backtest_run_manifest",
+  "type": "object"
+}

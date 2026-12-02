@@ -115,10 +115,40 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [quality, test]
+    needs: [changes, quality, test]
     runs-on: ubuntu-latest
     steps:
+      # A skipped job is not a passing job, and this gate used to treat it as
+      # one. `quality` and `test` are skipped legitimately for a docs-only
+      # change — but they are ALSO skipped when `changes` fails, and that case
+      # arrived here as two 'skipped' results and reported success. Branch
+      # protection requires this check, so an outage in the filter job made the
+      # required gate green with no test having run.
+      #
+      # The filter's own result is therefore checked first and on its own: if it
+      # did not succeed, nothing downstream means anything.
+      - name: Fail if the path filter did not run
+        if: needs.changes.result != 'success'
+        run: |
+          echo "The changes filter reported '${{ needs.changes.result }}'."
+          echo "Nothing downstream can be trusted, so CI fails rather than"
+          echo "passing by default."
+          exit 1
+
       - name: Fail if any job failed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+
+      # The filter succeeded and said this is a code change, so both gates had
+      # to run. Anything other than success here — including a skip for a
+      # reason not anticipated — fails rather than being interpreted.
+      - name: Fail if a code change did not run both gates
+        if: >-
+          needs.changes.outputs.code == 'true'
+          && (needs.quality.result != 'success' || needs.test.result != 'success')
+        run: |
+          echo "quality='${{ needs.quality.result }}' test='${{ needs.test.result }}'"
+          echo "A code change must run lint, types and the full suite."
+          exit 1
+
       - run: echo "All checks passed."
