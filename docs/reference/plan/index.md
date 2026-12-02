@@ -1,0 +1,100 @@
+---
+type: reference
+title: Plan
+---
+
+# Plan
+
+The [roadmap](../roadmap.md) says where the project is going. This plan splits
+it into phases and tasks small enough to do one at a time. How a task is
+implemented, reviewed and merged is in the [task protocol](protocol.md).
+
+**Status values:** `ready` (specified, can start), `draft` (the orchestrator
+refines it before it starts), `blocked` (waits on a dependency), `in progress`,
+`in review`, `merged` (or `done` for owner tasks), `owner` (waiting on a
+decision from the owner).
+
+**Executor values:** `agent` (implementing agent, reviewed and merged by the
+orchestrator), `owner` (only the owner can do it), `orchestrator`.
+
+## Phase 1 — Unblock the first cycle
+
+Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
+
+| ID | Task | Executor | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| [P1-T1](phase-1/P1-T1-reconcile-by-security.md) | Reconcile the book to the broker by security, with quantities | agent | — | ready |
+| [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | ready |
+| [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | ready |
+| [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds | agent | P1-T3 | blocked |
+| [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | blocked |
+| [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | blocked |
+| [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
+
+## Phase 2 — Install and rehearse
+
+The owner runs the Phase 1 tools on the real machine; the orchestrator reviews
+every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-28**.
+Details: [Phase 2](phase-2.md).
+
+| ID | Task | Executor | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| P2-T1 | Choose the machine that runs at 09:35 and 16:00 ET | owner | — | owner |
+| P2-T2 | Time the daily data run on the real universe | owner | — | blocked |
+| P2-T3 | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3 | blocked |
+| P2-T4 | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
+| P2-T5 | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P2-T1, P2-T4 | blocked |
+| P2-T6 | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |
+
+## Phase 3 — The first paper cycle
+
+Decision 2026-12-31 at the close, execution 2027-01-04, first reconciliation
+2027-01-05. Details: [Phase 3](phase-3.md).
+
+| ID | Task | Executor | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| P3-T1 | Switch to paper execution and arm | owner | P2-T6 | blocked |
+| P3-T2 | Watch the cycle; review every artefact it writes | owner + orchestrator | P3-T1 | blocked |
+| [P3-T3](phase-3/P3-T3-monthly-report.md) | A monthly performance report: paper against SPY and the backtest | agent | P1-T5 | draft |
+
+## Phase 4 — Three clean months
+
+January, February and March 2027 decisions. Each month: the orchestrator
+reviews the cycle and the monthly report; any defect becomes a new Phase 4 task
+in this table. Done when three consecutive cycles and every session between
+them finish with no safety incident and no hand repair.
+
+| ID | Task | Executor | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| P4-T1 | January cycle review | orchestrator | P3-T2 | blocked |
+| P4-T2 | February cycle review | orchestrator | P4-T1 | blocked |
+| P4-T3 | March cycle review | orchestrator | P4-T2 | blocked |
+
+## Evidence track — does the strategy actually work?
+
+Runs alongside everything above and places no orders. This, not the
+engineering, decides whether real money is ever justified. Details:
+[Evidence](evidence.md).
+
+| ID | Task | Executor | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| E-T1 | Reproduce the frozen backtest on the owner's machine | owner + orchestrator | — | owner |
+| E-T2 | Style benchmarks: growth, momentum, size-weighted | agent | — | draft |
+| E-T3 | How much the result depends on today's sector labels | agent | — | draft |
+| E-T4 | A cost model with the bid-ask spread | agent | — | draft |
+| E-T5 | The written verdict: supports, does not support, or cannot tell | orchestrator | E-T1–E-T4, P4-T3 | blocked |
+
+## Phase 5 — The money decision
+
+The owner's decision, after Phase 4 and the evidence verdict. If yes, a new
+phase is planned for a small, capped live account with a hard loss limit; live
+trading is refused by construction today, and lifting that is an explicit,
+recorded owner decision. Nothing in this plan authorises it.
+
+## Cleanup — any time, never blocks a phase
+
+| ID | Task | Executor | Status |
+| --- | --- | --- | --- |
+| C-T1 | Make the bundled sample data produce a ranking | agent | draft |
+| C-T2 | Push the release tags the phase log cites, or stop citing them | owner | owner |
+| C-T3 | Split `src/stock_screener/cli.py` (about 10,000 lines) | agent | draft |

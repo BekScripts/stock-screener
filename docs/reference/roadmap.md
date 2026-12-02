@@ -8,7 +8,8 @@ title: Roadmap
 The plan from 2026-11-29, revised 2026-12-01 after running the system and
 tracing the path to the first trade in code. Where the project is today is on the
 [project state](PROJECT_STATE.md) page; where the idea came from is in the
-[original vision](archive/original-vision.md).
+[original vision](archive/original-vision.md). The work is split into phases and
+tasks, with their status, in the [plan](plan/index.md).
 
 ## The goal
 

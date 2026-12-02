@@ -38,7 +38,8 @@ The goal is a system that trades by itself. **It does not do that yet.**
 ## What stands between today and the first unattended paper rebalance
 
 The full list, in order and with owners, is milestone M1 of the
-[roadmap](roadmap.md). In short:
+[roadmap](roadmap.md), broken into tasks in Phases 1–3 of the
+[plan](plan/index.md). In short:
 
 **Three defects found by running the system on 2026-12-01**, which would stop
 the first cycle even with every operator step done:
