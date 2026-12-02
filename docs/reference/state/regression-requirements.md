@@ -463,6 +463,28 @@ offline.
 | `test_s1_0_strategy_authority.py::test_corrupt_state_is_refused_not_defaulted` | a defaulted previous selection would exit every holding |
 | `test_s1_0_strategy_authority.py::test_the_golden_decision_is_exactly_as_expected` | the whole selection path, pinned |
 
+P1-T10 (added 2026-12-02, after this page was moved) pins
+`RUNTIME_FILL_SETTLEMENT_V1` in
+`tests/integration/test_p1_t8_end_to_end_cycle.py`, against the scripted venue
+with sockets disabled, and in `tests/unit/test_p1_t10_settlement.py`.
+
+| Test | Protects |
+| --- | --- |
+| `test_p1_t8_end_to_end_cycle.py::test_interleaved_partial_fills_are_admitted_in_execution_time_order` | fills from different orders are booked in execution-time order, not order by order |
+| `test_p1_t8_end_to_end_cycle.py::test_a_fill_reported_after_the_execution_run_is_admitted_by_a_later_run` | a fill reported after the execution run's read still reaches the book |
+| `test_p1_t8_end_to_end_cycle.py::test_between_runs_the_unsettled_orders_are_pending_not_breaks` | an unsettled batch reconciles `PENDING_SETTLEMENT`, not as a break |
+| `test_p1_t8_end_to_end_cycle.py::test_a_difference_the_pending_orders_cannot_explain_is_a_break` | the pending band never excuses more than the outstanding orders could explain |
+| `test_p1_t8_end_to_end_cycle.py::test_once_every_order_is_terminal_a_remaining_difference_blocks` | a difference after settlement is a blocking break |
+| `test_p1_t8_end_to_end_cycle.py::test_an_order_filled_before_its_execution_is_listed_stays_pending` | one activities read is never taken as proof that nothing else filled |
+| `test_p1_t8_end_to_end_cycle.py::test_no_fill_is_admitted_twice_across_any_number_of_runs` | admission is exactly once across runs and repeated settlements |
+| `test_p1_t8_end_to_end_cycle.py::test_a_fill_that_would_regress_blocks_the_run_and_leaves_the_book_unchanged` | a regressing batch blocks the run by name and writes nothing |
+| `test_p1_t8_end_to_end_cycle.py::test_settlement_refuses_a_regressing_batch_by_name` | the refusal is `FILL_ADMISSION_WOULD_REGRESS` |
+| `test_p1_t8_end_to_end_cycle.py::test_a_run_settles_nothing_while_another_run_holds_the_lease` | settlement never writes the book or the journal outside the run lease |
+| `test_p1_t8_end_to_end_cycle.py::test_an_execution_over_an_unsettled_batch_is_refused_and_sends_nothing` | no new plan is sized over a batch still owed to the book |
+| `test_p1_t8_end_to_end_cycle.py::test_the_runtimes_own_working_order_is_not_counted_as_foreign` | the runtime's own working orders are not unexpected orders |
+| `test_p1_t8_end_to_end_cycle.py::test_a_submitted_decision_is_not_recorded_as_a_missed_execution` | an execution whose orders reached the venue is not recorded as missed |
+| `test_p1_t10_settlement.py::test_fills_are_ordered_by_instant_not_by_spelling` | the admission order compares instants, not timestamp strings |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

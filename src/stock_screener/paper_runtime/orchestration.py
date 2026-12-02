@@ -442,17 +442,21 @@ class RuntimePlanner:
         submitted = int(result.get("orders_submitted", 0))
         filled = int(result.get("orders_filled", 0))
         # Submitting is not executing. A decision whose orders reached the venue
-        # but whose fills are not all in the book keeps a non-terminal status,
-        # so a later pass can still settle them — marking it complete here
-        # dropped it out of `pending()` and lost every delayed or partial fill
-        # from the recovery path.
-        if submitted and filled < submitted:
+        # but whose batch has not settled into the book keeps a non-terminal
+        # status, so a later run settles it — marking it complete here dropped
+        # it out of `pending()` and lost every delayed or partial fill. Settled
+        # means the whole batch, not a count of fills against a count of
+        # orders: one order can fill in several executions.
+        # An authority that does not report settlement is judged by the older,
+        # coarser rule: fewer fills applied than orders sent is unsettled.
+        settled = bool(result.get("fills_settled", filled >= submitted))
+        if submitted and not settled:
             record = record.advanced(
                 DecisionStatus.EXECUTION_SUBMITTED,
                 at=now,
                 why=(
                     f"{submitted} order(s) submitted and {filled} fill(s) applied; "
-                    "awaiting settlement of the remainder"
+                    "the batch settles into the book once every order is terminal"
                 ),
                 execution_run_id=run_id,
             )
@@ -466,6 +470,11 @@ class RuntimePlanner:
                 execution_run_id=run_id,
             )
         store.update(record)
+        refusal = result.get("settlement_refusal")
+        if isinstance(refusal, RuntimeBindingError):
+            # Recorded as submitted first, so the orders already at the venue
+            # are never submitted again; then the run stops by name.
+            raise refusal
         return RuntimeOrchestrationOutcome(
             purpose=RunPurpose.STRATEGY_EXECUTION,
             strategy_outcome="EXECUTED",

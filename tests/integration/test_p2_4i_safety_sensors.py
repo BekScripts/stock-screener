@@ -352,6 +352,12 @@ class StepClock:
         self._now = now
 
 
+#: What the plan sends for each name: a third of 100,000 at 100.00, fractional.
+#: A venue echoes the quantity it was sent, and settlement checks a terminal
+#: order's executions against it, so the scripted rows use the same figure.
+ORDER_QUANTITY = "333.3333333"
+
+
 def answered_body(body: Any, status: int = 200) -> Any:
     """A successful provider reply."""
     from stock_screener.execution.external import BrokerResponse, TransportOutcome
@@ -376,6 +382,10 @@ class VenueFake:
         self.posts: list[Any] = []
         self.calls: list[dict[str, Any]] = []
         self.on_post: Any = None
+        # Every order the venue accepted, by the client order id it was sent
+        # under — what the single-order lookup answers from, as the real
+        # endpoint does. Settlement asks it whether an order is terminal.
+        self.accepted: dict[str, dict[str, Any]] = {}
 
     def script_post(self, *responses: Any) -> None:
         """Queue mutation replies, consumed in order."""
@@ -410,12 +420,23 @@ class VenueFake:
                 msg = f"unscripted {method} {path}"
                 raise AssertionError(msg)
             answer = self.posts.pop(0)
+            client_id = str((json_body or {}).get("client_order_id", ""))
+            if client_id and isinstance(getattr(answer, "body", None), dict):
+                self.accepted[client_id] = {**answer.body, "client_order_id": client_id}
             if self.on_post is not None:
                 # Fires *after* the venue has answered, so the hook models
                 # something changing between one completed mutation and the
                 # next gate check — which is the window the gate exists for.
                 self.on_post(len(self.mutations))
             return answer
+        if path == f"{ORDERS_PATH}:by_client_order_id":
+            wanted = str((params or {}).get("client_order_id", ""))
+            row = self.accepted.get(wanted) or next(
+                (row for row in self.orders if row.get("client_order_id") == wanted), None
+            )
+            if row is None:
+                return answered_body({"message": "order not found"}, status=404)
+            return answered_body(row)
         # Longest prefix first: /v2/account/activities also starts with /v2/account.
         reads: dict[str, Any] = {
             ACCOUNT_PATH: lambda _p: {
@@ -439,7 +460,7 @@ class VenueFake:
         raise AssertionError(msg)
 
 
-def fill_row(index: int) -> dict[str, Any]:
+def fill_row(index: int, filled: str = ORDER_QUANTITY) -> dict[str, Any]:
     """One FILL activity, as the real endpoint sends it."""
     return {
         "id": f"exec-{index}",
@@ -448,22 +469,22 @@ def fill_row(index: int) -> dict[str, Any]:
         "order_id": f"remote-{index}",
         "symbol": SYMBOLS[index],
         "side": "buy",
-        "qty": "333",
+        "qty": filled,
         "price": "100.00",
         "transaction_time": "2026-11-02T14:35:30Z",
     }
 
 
-def order_row(index: int, client_id: str) -> dict[str, Any]:
-    """One provider order object."""
+def order_row(index: int, client_id: str, filled: str = ORDER_QUANTITY) -> dict[str, Any]:
+    """One provider order object: filled, or expired with the rest unfilled."""
     return {
         "id": f"remote-{index}",
         "client_order_id": client_id,
         "symbol": SYMBOLS[index],
         "side": "buy",
-        "qty": "333",
-        "filled_qty": "333",
-        "status": "filled",
+        "qty": ORDER_QUANTITY,
+        "filled_qty": filled,
+        "status": "filled" if filled == ORDER_QUANTITY else "expired",
         "type": "market",
         "time_in_force": "day",
     }
@@ -699,17 +720,25 @@ def runtime_for(tmp_path: Path, *, proven: bool = True) -> Runtime:
     )
 
 
-def script_three_orders(runtime: Runtime, decision: Any) -> None:
-    """Script the venue for three submissions and their executions."""
+def script_three_orders(runtime: Runtime, decision: Any, filled: str = ORDER_QUANTITY) -> None:
+    """Script the venue for three submissions and their executions.
+
+    `filled` below the order quantity scripts a partial fill whose remainder
+    expired at the close.
+    """
     from stock_screener.execution.external import client_order_id_for
 
     for index in range(3):
         runtime.venue.script_post(
             answered_body(
-                order_row(index + 1, client_order_id_for(f"{decision.decision_id}-{index}"))
+                order_row(
+                    index + 1,
+                    client_order_id_for(f"{decision.decision_id}-{index}"),
+                    filled=filled,
+                )
             )
         )
-    runtime.venue.activities = [fill_row(i + 1) for i in range(3)]
+    runtime.venue.activities = [fill_row(i + 1, filled=filled) for i in range(3)]
 
 
 def decided(runtime: Runtime) -> Any:
@@ -954,11 +983,15 @@ def test_a_resumed_run_does_not_resend_or_retrade(tmp_path: Path) -> None:
     # client order id, is scoped to the run. The protocol must not send a
     # second order for an order it already has a durable intent for.
     runtime = runtime_for(tmp_path)
-    decision, _outcome, _planner, _submit = executed(runtime)
+    # Each order fills 333 of its 333.3333333 and the rest expires, so the
+    # book is left short of the target and a re-plan wants more of each name.
+    decision = decided(runtime)
+    script_three_orders(runtime, decision, filled="333")
+    runtime.run(now=EXECUTION_NOW, submit=runtime.submit_authority())
     posts_before = len(runtime.venue.mutations)
     run_id = runtime.entries_of("ORDER_SUBMITTED")[0].run_id
     runtime.venue.orders = [
-        dict(row["json"], id=f"remote-{index + 1}", status="filled", filled_qty="333")
+        dict(row["json"], id=f"remote-{index + 1}", status="expired", filled_qty="333")
         for index, row in enumerate(runtime.venue.mutations)
     ]
 

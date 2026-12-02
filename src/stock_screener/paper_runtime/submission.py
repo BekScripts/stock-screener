@@ -30,6 +30,7 @@ only way to guarantee that is to ask again each time.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +39,7 @@ from stock_screener.execution.errors import ExecutionError
 
 from .errors import Code, RuntimeBindingError
 from .risk_transformation import transformation_for
+from .settlement import OutstandingOrder, SettlementOutcome
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,6 +98,8 @@ class RuntimeSubmissionAuthority:
             zero. A commission-free venue is an explicit `Decimal(0)`, because
             "the venue charges nothing" and "nobody checked" must not look the
             same in the book.
+        session_timezone: The exchange timezone, for naming the session an
+            expired order lived in. Empty uses the order's own timestamp.
         transformation: Filled in once risk has spoken.
         submitted: How many orders reached the venue.
     """
@@ -111,6 +115,7 @@ class RuntimeSubmissionAuthority:
     fee_schedule: Decimal | None = None
     deployment_universe: Any = None
     deployment_capability: Any = None
+    session_timezone: str = ""
     transformation: RiskTransformation | None = field(default=None, init=False)
     submitted: int = field(default=0, init=False)
 
@@ -223,6 +228,20 @@ class RuntimeSubmissionAuthority:
         )
         intents = list(strategy.intents(decision))
         self._require_deployable(intents)
+
+        # A book still owed fills by an earlier batch is not the book its venue
+        # holds, and sizing a new plan against it would trade on capital that
+        # has already moved. Settle what can be settled; refuse if anything
+        # remains outstanding.
+        prior = self.settle(binding=binding, run_id=run_id, now=now)
+        if not prior.settled:
+            raise RuntimeBindingError(
+                Code.FILLS_AWAITING_SETTLEMENT,
+                f"{len(prior.pending)} order(s) from an earlier batch have not settled "
+                f"into the book ({', '.join(order for order, _ in prior.pending[:5])}). "
+                "No new plan is sized against a book that does not yet hold what the "
+                "venue filled",
+            )
 
         portfolio, ledger, state = self._open_book(binding)
         snapshot = self._portfolio_snapshot(state, now=now)
@@ -347,18 +366,26 @@ class RuntimeSubmissionAuthority:
                 unresolved = order.order_id
                 break
 
-        fills = self._ingest(
-            results=results,
-            portfolio=portfolio,
-            ledger=ledger,
-            run_id=run_id,
-            execution_store=execution_store,
-            execution_journal=execution_journal,
-        )
+        # The batch settles as a whole or not at all: its fills are admitted
+        # only once every order is terminal and fully reported, in execution
+        # time across orders. If it is not settled yet, a later run completes
+        # it; nothing here waits. A refusal is returned rather than raised so
+        # the planner can first record that these orders are at the venue —
+        # raising would leave the decision executable, and a later run would
+        # submit it again.
+        refusal: RuntimeBindingError | None = None
+        try:
+            settlement = self.settle(binding=binding, run_id=run_id, now=now)
+        except RuntimeBindingError as exc:
+            refusal = exc
+            settlement = SettlementOutcome(settled=False, detail=str(exc))
         return {
             "planned_orders": len(plan.orders),
             "orders_submitted": self.submitted,
-            "orders_filled": fills["admitted"],
+            "orders_filled": settlement.admitted,
+            "fills_settled": settlement.settled,
+            "settlement": settlement.as_json(),
+            "settlement_refusal": refusal,
             "external_mutations": self.submitted,
             "risk_transformation": self.transformation.as_json(),
             "execution_plan_fingerprint": plan.fingerprint(),
@@ -594,70 +621,338 @@ class RuntimeSubmissionAuthority:
             "result": result,
         }
 
-    def _ingest(
-        self,
-        *,
-        results: list[dict[str, Any]],
-        portfolio: Any,
-        ledger: Any,
-        run_id: str = "",
-        execution_store: Any = None,
-        execution_journal: Any = None,
-    ) -> dict[str, Any]:
-        """Read each order's fills and admit them to accounting exactly once.
+    # -- settlement: every fill, once, in execution-time order -----------
 
-        A fill that is not visible yet is not a fill that did not happen — the
-        P2.2E lesson. The adapter's bounded fill read is used rather than one
-        poll concluding "no fill".
+    def settle(
+        self, *, binding: PaperOperationsRuntimeBinding, run_id: str, now: str
+    ) -> SettlementOutcome:
+        """Admit every outstanding order's fills, once the whole batch has settled.
+
+        An order is outstanding while the execution journal does not hold it
+        terminal with every fill applied. The venue is asked about each one,
+        and the batch settles only when every order is terminal there and its
+        executions account for every share the venue reports filled — an
+        execution read is never taken as proof that nothing else filled. Then
+        every fill of the batch is admitted in execution-time order across
+        orders, ties broken by execution id, and the orders the venue closed
+        short are recorded as expired, cancelled or rejected.
+
+        Nothing waits. An unsettled batch is reported and left for the next
+        run, which asks again. Admission is idempotent, so a batch interrupted
+        part-way is completed rather than repeated.
+
+        Args:
+            binding: The runtime binding.
+            run_id: The run doing the settling, for the operations journal.
+            now: The operational instant.
+
+        Returns:
+            What was admitted, and which orders keep the batch open.
+
+        Raises:
+            RuntimeBindingError: `FILL_ADMISSION_WOULD_REGRESS` if a fill takes
+                effect before an event the book or the execution journal
+                already holds, or `FILL_ADMISSION_REFUSED` if accounting would
+                refuse a fill for another reason. Checked against a rehearsal
+                of the whole batch first, so on either refusal nothing of the
+                batch has been written.
         """
         from stock_screener.execution import admit_fill
-        from stock_screener.execution.external import execution_fill_from
 
+        from .settlement import admission_key, outstanding_orders
+
+        execution_store, execution_journal = self._open_execution_journal(binding)
+        derived = execution_journal.derive()
+        outstanding = outstanding_orders(derived)
+        if not outstanding:
+            return SettlementOutcome(settled=True, detail="no order awaits settlement")
+
+        readings: list[_SettledOrder] = []
+        pending: list[tuple[str, str]] = []
+        for row in outstanding:
+            reading = self._read_settlement(row)
+            if isinstance(reading, str):
+                pending.append((row.order_id, reading))
+            else:
+                readings.append(reading)
+        if pending:
+            return SettlementOutcome(
+                settled=False,
+                pending=tuple(pending),
+                detail=(
+                    f"{len(pending)} of {len(outstanding)} outstanding order(s) have not "
+                    "settled at the venue. Nothing of the batch is admitted until every "
+                    "one has, because a fill reported later may take effect earlier"
+                ),
+            )
+
+        batch = [(item, provider, fill) for item in readings for provider, fill in item.fills]
+        try:
+            batch.sort(key=lambda item: admission_key(item[2]))
+        except ValueError as exc:
+            raise RuntimeBindingError(
+                Code.FILL_ADMISSION_REFUSED,
+                f"a fill's execution time cannot be read ({exc}). Fills that cannot be "
+                "put in order are not admitted, and nothing of the batch was",
+            ) from exc
+
+        portfolio, ledger, _state = self._open_book(binding)
+        self._require_admissible(
+            fills=[fill for _row, _provider, fill in batch],
+            ledger=ledger,
+            journal=execution_journal,
+            journaled=set(derived.fills),
+            binding=binding,
+        )
+
+        applied = {
+            fill_id
+            for fill_id, application in derived.applications.items()
+            if str(application) == "APPLIED"
+        }
         admitted = 0
-        for row in results:
-            remote = row["remote_order_id"]
-            if not remote:
-                continue
-            order = row["order"]
-            for provider_fill in self.adapter.fills_evidence(remote_order_id=remote).value:
-                # The venue reports its own execution and its own order id.
-                # Accounting admits a local fill against a local order, so the
-                # translation is explicit and the local order id comes from the
-                # order this authority sent — never from the venue's echo of it.
-                fill = execution_fill_from(
+        for settled, provider_fill, fill in batch:
+            outcome = admit_fill(fill, ledger=ledger, store=portfolio)
+            written = bool(outcome.get("written"))
+            admitted += int(written)
+            # The accounting link, in the execution journal as well as the
+            # operations journal: one says a fill was applied and which ledger
+            # event it became, the other says an operator can see it happened.
+            # Neither is a second ledger — the quantity lives in the book alone.
+            self._journal_fill_applied(
+                store=execution_store,
+                journal=execution_journal,
+                order=settled.order,
+                fill=fill,
+                outcome=outcome,
+                now=fill.effective_at,
+                already_applied=fill.fill_id in applied,
+            )
+            self._record_fill_ingested(
+                run_id=run_id,
+                provider_fill=provider_fill,
+                fill=fill,
+                remote_order_id=settled.remote_order_id,
+                admitted=written,
+                accounting_event_id=str(outcome.get("accounting_event_id", "") or ""),
+            )
+        for reading in readings:
+            self._journal_terminal(
+                store=execution_store, journal=execution_journal, row=reading, now=now
+            )
+
+        remaining = outstanding_orders(execution_journal.derive())
+        return SettlementOutcome(
+            settled=not remaining,
+            admitted=admitted,
+            presented=len(batch),
+            pending=tuple(
+                (
+                    left.order_id,
+                    f"the venue reports it terminal; the journal holds it {left.state}",
+                )
+                for left in remaining
+            ),
+            detail=(
+                f"{admitted} fill(s) admitted of {len(batch)} presented, in execution-time "
+                f"order across {len(readings)} order(s)"
+            ),
+        )
+
+    def _read_settlement(self, row: OutstandingOrder) -> _SettledOrder | str:
+        """Ask the venue whether one outstanding order has settled.
+
+        Args:
+            row: The outstanding order.
+
+        Returns:
+            The order with its venue state and translated fills when it has
+            settled; otherwise why not.
+        """
+        from stock_screener.execution.external import execution_fill_from
+        from stock_screener.portfolio_accounting import quantise_quantity
+
+        if row.state in {"CREATED", "SUBMITTED"}:
+            return (
+                "the execution journal never recorded the venue acknowledging it; its "
+                "submission is resolved before anything of the batch settles"
+            )
+        try:
+            snapshot = self.adapter.read_order(row.order_id)
+        except ExecutionError as exc:
+            return f"the venue could not be asked about it [{exc.code}]"
+        if snapshot is None:
+            return "the venue reports no such order"
+        if not snapshot.reading.terminal:
+            return f"still {snapshot.reading.provider_status} at the venue"
+        try:
+            reported = self.adapter.fills_evidence(remote_order_id=snapshot.remote_order_id).value
+        except ExecutionError as exc:
+            return f"its executions could not be read [{exc.code}]"
+        executed = quantise_quantity(sum((fill.quantity for fill in reported), Decimal(0)))
+        filled = quantise_quantity(snapshot.filled_quantity)
+        if executed != filled:
+            # The venue marks an order filled before its executions are all
+            # queryable. Reading fewer is "not visible yet", never "did not
+            # happen".
+            return (
+                f"the venue reports {filled} filled and its executions so far total "
+                f"{executed}; the rest are not visible yet"
+            )
+        # The venue reports its own execution and its own order id. Accounting
+        # admits a local fill against a local order, so the local order id comes
+        # from the order this runtime sent — never from the venue's echo of it.
+        fills = tuple(
+            (
+                provider_fill,
+                execution_fill_from(
                     provider_fill,
-                    order_id=order.order_id,
-                    identity=order.identity,
-                    side=order.side,
-                    strategy_id=self._strategy_id(order),
+                    order_id=row.order_id,
+                    identity=row.order.identity,
+                    side=row.order.side,
+                    strategy_id=self._strategy_id(row.order),
                     fee_schedule=self.fee_schedule,
-                )
-                outcome = admit_fill(fill, ledger=ledger, store=portfolio)
-                written = bool(outcome.get("written"))
-                if written:
-                    admitted += 1
-                # The accounting link, in the execution journal as well as the
-                # operations journal: one says a fill was applied and which
-                # ledger event it became, the other says an operator can see it
-                # happened. Neither is a second ledger — the quantity lives in
-                # the accounting book alone.
-                self._journal_fill_applied(
-                    store=execution_store,
-                    journal=execution_journal,
-                    order=order,
-                    fill=fill,
-                    outcome=outcome,
-                    now=fill.effective_at,
-                )
-                self._record_fill_ingested(
-                    run_id=run_id,
-                    provider_fill=provider_fill,
-                    fill=fill,
-                    remote_order_id=remote,
-                    admitted=written,
-                    accounting_event_id=str(outcome.get("accounting_event_id", "") or ""),
-                )
-        return {"admitted": admitted}
+                ),
+            )
+            for provider_fill in reported
+        )
+        return _SettledOrder(
+            order=row.order,
+            remote_order_id=snapshot.remote_order_id,
+            venue_state=str(snapshot.reading.state),
+            provider_status=str(snapshot.reading.provider_status),
+            fills=fills,
+        )
+
+    def _require_admissible(
+        self,
+        *,
+        fills: list[Any],
+        ledger: Any,
+        journal: Any,
+        journaled: set[str],
+        binding: PaperOperationsRuntimeBinding,
+    ) -> None:
+        """Refuse a batch any part of which the book or the journal would refuse.
+
+        The batch is rehearsed on a copy of the ledger and replayed under the
+        binding's accounting version, so a regression or an unfundable fill is
+        found before the first one is written rather than half-way through.
+
+        Raises:
+            RuntimeBindingError: `FILL_ADMISSION_WOULD_REGRESS` or
+                `FILL_ADMISSION_REFUSED`. Nothing has been written.
+        """
+        from stock_screener import portfolio_accounting as accounting
+        from stock_screener.execution import to_accounting_fill_event
+
+        rehearsal = accounting.PortfolioLedger(records=ledger.records)
+        try:
+            for fill in fills:
+                rehearsal.append(to_accounting_fill_event(fill))
+            accounting.replay(rehearsal, accounting_version=binding.accounting_engine_version)
+        except accounting.AccountingError as exc:
+            code = (
+                Code.FILL_ADMISSION_WOULD_REGRESS
+                if exc.code == "EVENT_TIME_REGRESSION"
+                else Code.FILL_ADMISSION_REFUSED
+            )
+            raise RuntimeBindingError(
+                code,
+                f"the book would refuse this batch [{exc.code}]: {exc.detail} Nothing of "
+                "the batch was admitted, and history is never reordered or backdated to "
+                "make it fit",
+            ) from exc
+        # The execution journal is ordered by occurrence as well, and a fill's
+        # occurrence is its execution time.
+        first = next((fill for fill in fills if fill.fill_id not in journaled), None)
+        records = journal.records
+        if first is None or not records:
+            return
+        last = records[-1].event
+        if datetime.fromisoformat(first.effective_at) < datetime.fromisoformat(last.occurred_at):
+            raise RuntimeBindingError(
+                Code.FILL_ADMISSION_WOULD_REGRESS,
+                f"fill {first.fill_id} took effect at {first.effective_at}, before the "
+                f"execution journal's last event {last.event_id} at {last.occurred_at}. "
+                "Nothing of the batch was admitted, and history is never reordered or "
+                "backdated to make it fit",
+            )
+
+    def _journal_terminal(self, *, store: Any, journal: Any, row: _SettledOrder, now: str) -> None:
+        """Record that the venue closed an order before it filled completely.
+
+        A fully filled order needs nothing: its fills make it `FILLED`. An order
+        the venue expired, cancelled or rejected is recorded as such, so the
+        journal stops reporting it outstanding. Recorded at the later of the
+        run's instant and the journal's last event, so the journal stays in
+        occurrence order.
+        """
+        from stock_screener.execution import (
+            ExecutionEventType,
+            OrderCancelledEvent,
+            OrderExpiredEvent,
+            OrderRejectedEvent,
+        )
+        from stock_screener.execution.state_machine import TERMINAL_STATES, VALID_TRANSITIONS
+
+        order_id = str(row.order.order_id)
+        status = journal.derive().statuses[order_id]
+        if status.state in TERMINAL_STATES or row.venue_state == "FILLED":
+            return
+        target = next(
+            (state for state in VALID_TRANSITIONS[status.state] if str(state) == row.venue_state),
+            None,
+        )
+        if target is None:
+            # Not a move the lifecycle permits; the order stays outstanding and
+            # the settlement reports it rather than forcing the record.
+            return
+        records = journal.records
+        last = records[-1].event.occurred_at if records else ""
+        at = now
+        if last and (not now or datetime.fromisoformat(last) > datetime.fromisoformat(now)):
+            at = last
+        common: dict[str, Any] = {
+            "order_id": order_id,
+            "execution_plan_id": str(row.order.execution_plan_id),
+            "occurred_at": at,
+            "recorded_at": at,
+        }
+        reason = f"VENUE_{row.provider_status.upper()}"
+        event: Any
+        if row.venue_state == "EXPIRED":
+            event = OrderExpiredEvent(
+                event_id=f"EXPIRED:{order_id}",
+                event_type=ExecutionEventType.ORDER_EXPIRED,
+                session=self._session_of(row.order, fallback=now),
+                residual_quantity=Decimal(row.order.quantity) - status.cumulative_filled_quantity,
+                **common,
+            )
+        elif row.venue_state == "CANCELLED":
+            event = OrderCancelledEvent(
+                event_id=f"CANCELLED:{order_id}",
+                event_type=ExecutionEventType.ORDER_CANCELLED,
+                reason=reason,
+                **common,
+            )
+        else:
+            event = OrderRejectedEvent(
+                event_id=f"REJECTED:{order_id}",
+                event_type=ExecutionEventType.ORDER_REJECTED,
+                reason=reason,
+                **common,
+            )
+        self._journal(store=store, journal=journal, event=event)
+
+    def _session_of(self, order: Any, *, fallback: str) -> str:
+        """The market session an order lived in, for its expiry record."""
+        from zoneinfo import ZoneInfo
+
+        moment = datetime.fromisoformat(str(getattr(order, "created_at", "") or fallback))
+        if self.session_timezone:
+            moment = moment.astimezone(ZoneInfo(self.session_timezone))
+        return moment.date().isoformat()
 
     @staticmethod
     def _strategy_id(order: Any) -> str:
@@ -773,7 +1068,15 @@ class RuntimeSubmissionAuthority:
         )
 
     def _journal_fill_applied(
-        self, *, store: Any, journal: Any, order: Any, fill: Any, outcome: Any, now: str
+        self,
+        *,
+        store: Any,
+        journal: Any,
+        order: Any,
+        fill: Any,
+        outcome: Any,
+        now: str,
+        already_applied: bool = False,
     ) -> None:
         """Record the fill, then that it reached the book.
 
@@ -783,6 +1086,8 @@ class RuntimeSubmissionAuthority:
         crash between them leaves a fill the journal knows about and can replay
         into the book, where one combined event would lose the distinction
         between "it traded" and "the book has it".
+
+        `already_applied` skips the second record when the journal holds it.
         """
         from stock_screener.execution.events import (
             ExecutionEventType,
@@ -803,6 +1108,12 @@ class RuntimeSubmissionAuthority:
                 fill=fill,
             ),
         )
+        if already_applied:
+            # A settlement interrupted after this record: the application is
+            # already journalled, and the book's state has moved since, so
+            # re-recording it would present a different fingerprint under the
+            # same id.
+            return
         self._journal(
             store=store,
             journal=journal,
@@ -1075,6 +1386,25 @@ def _event(name: str) -> Any:
     from stock_screener.paper_operations.run_journal import RunEventType
 
     return getattr(RunEventType, name)
+
+
+@dataclass(frozen=True)
+class _SettledOrder:
+    """One outstanding order the venue reports terminal and fully executed.
+
+    Attributes:
+        order: The local order.
+        remote_order_id: The venue's id for it.
+        venue_state: The local lifecycle state the venue's status maps to.
+        provider_status: The status as the venue spelled it.
+        fills: `(venue execution, translated fill)` for each execution.
+    """
+
+    order: Any
+    remote_order_id: str
+    venue_state: str
+    provider_status: str
+    fills: tuple[tuple[Any, Any], ...]
 
 
 def _submission_is_settled(outcome: dict[str, Any]) -> bool:

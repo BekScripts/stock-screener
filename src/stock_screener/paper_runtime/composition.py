@@ -391,7 +391,13 @@ def compose_operations(
         fee_schedule=DECLARED_EQUITY_FEE,
         deployment_universe=universe,
         deployment_capability=capability,
+        session_timezone=str(getattr(schedule, "timezone", "") or ""),
     )
+    # The same authority settles what earlier runs left at the venue. The
+    # coordinator asks the environment to do that before every run's gates, so
+    # a batch that settled after its execution run reaches the book before the
+    # next reconciliation compares the book with the venue.
+    environment.settlement = submit
     planner = RuntimePlanner(
         root=root,
         binding=binding,
