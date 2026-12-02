@@ -61,14 +61,39 @@ EXECUTION_NOW = "2026-11-02T14:35:00+00:00"
 OBSERVATION_NOW = "2026-11-03T17:00:30+00:00"
 STEP = Decimal("0.000001")
 
-#: How the venue fills each symbol: `(share of the order, price)` per execution.
-#: AAA fills at once; BBB fills in two executions at different prices; CCC
-#: fills half and the rest expires at the close. Every price is below the
-#: sizing mark, so the book can always fund what the venue reports.
-FILL_SCRIPT: dict[str, tuple[tuple[Decimal, Decimal], ...]] = {
-    "AAA": ((Decimal(1), Decimal("99.80")),),
-    "BBB": ((Decimal("0.4"), Decimal("99.50")), (Decimal("0.6"), Decimal("99.70"))),
-    "CCC": ((Decimal("0.5"), Decimal("99.60")),),
+
+@dataclass(frozen=True)
+class Execution:
+    """One scripted execution of an order.
+
+    Attributes:
+        share: How much of the order it brings the cumulative fill to, as an
+            increment; a script whose shares sum to one fills the order.
+        price: The execution price. Below the sizing mark, so the book can
+            always fund what the venue reports.
+        second: When it traded, in seconds after 14:35:00 UTC on 2026-11-02.
+            `None` takes the next tick of one account-wide clock, in the order
+            the executions were scripted — the in-order case.
+        late: Whether it trades only when the venue is advanced with
+            `trade_late`, after the execution run has read the order.
+    """
+
+    share: Decimal
+    price: Decimal
+    second: int | None = None
+    late: bool = False
+
+
+#: The in-order case P1-T8 runs. AAA fills at once; BBB fills in two
+#: executions at different prices; CCC fills half and the rest expires at the
+#: close. Every execution is later than the one before it.
+IN_ORDER: dict[str, tuple[Execution, ...]] = {
+    "AAA": (Execution(Decimal(1), Decimal("99.80")),),
+    "BBB": (
+        Execution(Decimal("0.4"), Decimal("99.50")),
+        Execution(Decimal("0.6"), Decimal("99.70")),
+    ),
+    "CCC": (Execution(Decimal("0.5"), Decimal("99.60")),),
 }
 
 
@@ -104,9 +129,17 @@ class CycleVenue:
     transport rather than being answered.
     """
 
+    script: dict[str, tuple[Execution, ...]] = field(default_factory=lambda: dict(IN_ORDER))
     orders: list[dict[str, Any]] = field(default_factory=list)
     fills: list[dict[str, Any]] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
+    #: Executions scripted `late`, with the order each belongs to, until they trade.
+    later: list[tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=list)
+    #: Executions that traded but whose activity the venue does not list yet.
+    unlisted: list[dict[str, Any]] = field(default_factory=list)
+    #: Quantity the venue holds beyond its own executions, per symbol: a trade
+    #: nothing in this runtime made.
+    extra: dict[str, Decimal] = field(default_factory=dict)
 
     def client(self) -> httpx.Client:
         """An HTTP client whose network is this script."""
@@ -125,16 +158,39 @@ class CycleVenue:
             if order["status"] in {"accepted", "new", "partially_filled"}:
                 order["status"] = "expired"
 
+    def trade_late(self, *, listed: bool = True) -> None:
+        """Let the executions scripted `late` trade.
+
+        Args:
+            listed: Whether their activities are listed at once. False models
+                the venue marking an order filled before its execution is
+                queryable; `list_unlisted` lists them afterwards.
+        """
+        for order, row in self.later:
+            filled = Decimal(order["filled_qty"]) + Decimal(row["qty"])
+            order["filled_qty"] = str(filled)
+            order["status"] = "filled" if filled == Decimal(order["qty"]) else "partially_filled"
+            (self.fills if listed else self.unlisted).append(row)
+        self.later = []
+
+    def list_unlisted(self) -> None:
+        """List the activities of executions that already traded."""
+        self.fills.extend(self.unlisted)
+        self.unlisted = []
+
     def held(self) -> dict[str, Decimal]:
-        """The quantity the venue holds per symbol, from its own executions."""
-        totals: dict[str, Decimal] = {}
-        for row in self.fills:
+        """The quantity the venue holds per symbol: every execution that traded."""
+        totals: dict[str, Decimal] = dict(self.extra)
+        for row in (*self.fills, *self.unlisted):
             totals[row["symbol"]] = totals.get(row["symbol"], Decimal(0)) + Decimal(row["qty"])
         return totals
 
     def spent(self) -> Decimal:
-        """What the executions cost, exactly."""
-        return sum((Decimal(row["qty"]) * Decimal(row["price"]) for row in self.fills), Decimal(0))
+        """What the executions that traded cost, exactly."""
+        return sum(
+            (Decimal(row["qty"]) * Decimal(row["price"]) for row in (*self.fills, *self.unlisted)),
+            Decimal(0),
+        )
 
     def cash(self) -> Decimal:
         """Opening cash less what the executions cost, in cents as the venue reports it."""
@@ -200,43 +256,49 @@ class CycleVenue:
         remote_id = f"remote-{len(self.orders) + 1}"
         symbol = str(body["symbol"])
         quantity = Decimal(str(body["qty"]))
-        filled = Decimal(0)
-        cumulative = Decimal(0)
-        for index, (share, price) in enumerate(FILL_SCRIPT[symbol], start=1):
-            # Each execution brings the order to its cumulative share, so a
-            # script whose shares sum to one fills the order exactly.
-            cumulative += share
-            target = (
-                quantity if cumulative == 1 else (quantity * cumulative).quantize(STEP, ROUND_DOWN)
-            )
-            part = target - filled
-            filled = target
-            self.fills.append(
-                {
-                    "id": f"exec-{remote_id}-{index}",
-                    "activity_type": "FILL",
-                    "type": "fill" if filled == quantity else "partial_fill",
-                    "order_id": remote_id,
-                    "symbol": symbol,
-                    "side": str(body["side"]),
-                    "qty": str(part),
-                    "price": str(price),
-                    # One clock across the account: every execution is later
-                    # than the one before it, whichever order it belongs to.
-                    "transaction_time": f"2026-11-02T14:35:{10 + len(self.fills):02d}Z",
-                }
-            )
         order = {
             "id": remote_id,
             "client_order_id": str(body["client_order_id"]),
             "symbol": symbol,
             "side": str(body["side"]),
             "qty": str(quantity),
-            "filled_qty": str(filled),
-            "status": "filled" if filled == quantity else "partially_filled",
+            "filled_qty": "0",
+            "status": "accepted",
             "type": "market",
             "time_in_force": "day",
         }
+        reached = Decimal(0)
+        cumulative = Decimal(0)
+        for index, execution in enumerate(self.script[symbol], start=1):
+            # Each execution brings the order to its cumulative share, so a
+            # script whose shares sum to one fills the order exactly.
+            cumulative += execution.share
+            target = (
+                quantity if cumulative == 1 else (quantity * cumulative).quantize(STEP, ROUND_DOWN)
+            )
+            part = target - reached
+            reached = target
+            # One clock across the account unless the script names the second:
+            # every in-order execution is later than the one before it.
+            second = execution.second if execution.second is not None else 10 + len(self.fills)
+            row = {
+                "id": f"exec-{remote_id}-{index}",
+                "activity_type": "FILL",
+                "type": "fill" if reached == quantity else "partial_fill",
+                "order_id": remote_id,
+                "symbol": symbol,
+                "side": str(body["side"]),
+                "qty": str(part),
+                "price": str(execution.price),
+                "transaction_time": f"2026-11-02T14:35:{second:02d}Z",
+            }
+            if execution.late:
+                self.later.append((order, row))
+                continue
+            filled = Decimal(order["filled_qty"]) + part
+            order["filled_qty"] = str(filled)
+            order["status"] = "filled" if filled == quantity else "partially_filled"
+            self.fills.append(row)
         self.orders.append(order)
         # The venue answers the POST before anything trades.
         return {**order, "filled_qty": "0", "status": "accepted"}
@@ -328,10 +390,22 @@ class Cycle:
 
 def run_slot(runtime: Any, *, venue: CycleVenue, db: Session, now: str) -> SlotRun:
     """Compose and run the slot open at `now`, exactly as `run-due` does."""
+    composition = compose_slot(runtime, venue=venue, db=db, now=now)
+    try:
+        outcome = composition.coordinator.run_due(
+            mode=OperationsMode.EXTERNAL_PAPER, plan_and_submit=composition.planner
+        )
+    finally:
+        composition.close()
+    return SlotRun(outcome=outcome, composition=composition)
+
+
+def compose_slot(runtime: Any, *, venue: CycleVenue, db: Session, now: str) -> Any:
+    """Compose the slot open at `now` through the production root, without running it."""
     runtime.clock.set(now)
     slot = runtime.schedule.slot_for(now)
     assert slot is not None, f"no slot is open at {now}"
-    composition = compose_operations(
+    return compose_operations(
         settings=FakeSettings(),
         root=runtime.root,
         binding=runtime.binding,
@@ -345,13 +419,6 @@ def run_slot(runtime: Any, *, venue: CycleVenue, db: Session, now: str) -> SlotR
         client=venue.client(),
         marks={f"COMPANY:{key}": Decimal("100.00") for key in SYMBOLS},
     )
-    try:
-        outcome = composition.coordinator.run_due(
-            mode=OperationsMode.EXTERNAL_PAPER, plan_and_submit=composition.planner
-        )
-    finally:
-        composition.close()
-    return SlotRun(outcome=outcome, composition=composition)
 
 
 def run_the_cycle(runtime: Any, db: Session, monkeypatch: pytest.MonkeyPatch) -> Cycle:
@@ -609,3 +676,352 @@ def test_the_venue_fake_refuses_any_other_host() -> None:
     with venue.client() as client, pytest.raises(AssertionError, match="other than the venue"):
         client.get("https://api.alpaca.markets/v2/account")
     assert venue.calls == []
+
+
+# =========================================================================== #
+# P1-T10 — every fill admitted once, in execution-time order, even when late
+# =========================================================================== #
+#
+# The same venue, scripted two other ways. Interleaved: AAA fills in two
+# executions either side of BBB's. Late: AAA's second execution trades only
+# after the execution run has read the order, so that run cannot settle the
+# batch and a later run must.
+
+#: 12:00 New York on the execution session: the first run after the execution.
+MIDDAY_NOW = "2026-11-02T17:00:30+00:00"
+
+#: AAA's first execution, then BBB's, then AAA's second, then CCC's.
+INTERLEAVED: dict[str, tuple[Execution, ...]] = {
+    "AAA": (
+        Execution(Decimal("0.5"), Decimal("99.80"), second=10),
+        Execution(Decimal("0.5"), Decimal("99.90"), second=30),
+    ),
+    "BBB": (Execution(Decimal(1), Decimal("99.50"), second=20),),
+    "CCC": (Execution(Decimal(1), Decimal("99.60"), second=40),),
+}
+
+#: As interleaved, but AAA's second execution trades after the execution run.
+LATE: dict[str, tuple[Execution, ...]] = {
+    **INTERLEAVED,
+    "AAA": (
+        Execution(Decimal("0.5"), Decimal("99.80"), second=10),
+        Execution(Decimal("0.5"), Decimal("99.90"), second=50, late=True),
+    ),
+}
+
+
+def executed_with(
+    runtime: Any, db: Session, script: dict[str, tuple[Execution, ...]]
+) -> tuple[CycleVenue, SlotRun]:
+    """Decide at the month-end close and execute next morning against `script`."""
+    author_operator_inputs(runtime.root)
+    store_cross_section(db, score_date=DECISION_SESSION)
+    venue = CycleVenue(script=script)
+    run_slot(runtime, venue=venue, db=db, now=DECISION_NOW)
+    return venue, run_slot(runtime, venue=venue, db=db, now=EXECUTION_NOW)
+
+
+def recorded_reconciliation(runtime: Any, run: SlotRun) -> dict[str, Any]:
+    """The reconciliation record a run persisted."""
+    path = (
+        runtime.root / RUNTIME_DIRECTORY / "reconciliations" / f"{run.outcome.report.run_id}.json"
+    )
+    body: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["result"]
+    return body
+
+
+def ledger_of(runtime: Any) -> Any:
+    """The runtime's accounting store and its ledger."""
+    from stock_screener.portfolio_accounting import PortfolioStore
+
+    store = PortfolioStore(
+        runtime.root / RUNTIME_DIRECTORY / "portfolio",
+        accounting_version=runtime.binding.accounting_engine_version,
+        generation=runtime.binding.accounting_generation,
+    )
+    return store, store.load_ledger()
+
+
+def booked_fills(runtime: Any) -> list[Any]:
+    """The fill events in the book, in ledger order."""
+    _store, ledger = ledger_of(runtime)
+    return [row.event for row in ledger.records if str(row.event.event_type) == "FILL"]
+
+
+def decision_status(runtime: Any) -> str:
+    """The month-end decision's lifecycle status."""
+    from stock_screener.paper_runtime import StrategyDecisionStore
+
+    return str(StrategyDecisionStore(runtime.root).require("2026-10-30").status)
+
+
+@pytest.fixture
+def late_batch(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> tuple[Any, Session, CycleVenue, SlotRun]:
+    """A batch whose AAA order is still working when the execution run reads it."""
+    venue, execution_run = executed_with(paper_cycle_runtime, session, LATE)
+    return paper_cycle_runtime, session, venue, execution_run
+
+
+# -- AC1: interleaved partial fills across orders --------------------------- #
+
+
+def test_interleaved_partial_fills_are_admitted_in_execution_time_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = executed_with(paper_cycle_runtime, session, INTERLEAVED)
+
+    booked = [(event.effective_at, event.event_id) for event in booked_fills(paper_cycle_runtime)]
+
+    assert [time for time, _ in booked] == [
+        "2026-11-02T14:35:10Z",
+        "2026-11-02T14:35:20Z",
+        "2026-11-02T14:35:30Z",
+        "2026-11-02T14:35:40Z",
+    ]
+    assert len(booked) == len(venue.fills) == 4
+
+
+def test_a_batch_with_interleaved_fills_completes_its_execution_run(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    _venue, execution_run = executed_with(paper_cycle_runtime, session, INTERLEAVED)
+    report = execution_run.outcome.report
+
+    assert str(report.status) == "COMPLETED_PAPER_EXECUTION", report.blockers
+    assert decision_status(paper_cycle_runtime) == "EXECUTION_COMPLETED"
+
+
+# -- AC2 and AC3: a fill that arrives after the execution run's read ------- #
+
+
+def test_a_batch_with_a_working_order_admits_nothing_yet(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, _db, venue, execution_run = late_batch
+
+    assert str(execution_run.outcome.report.status) == "COMPLETED_PAPER_EXECUTION"
+    assert len(venue.fills) == 3, "AAA's first execution, BBB's and CCC's traded"
+    assert booked_fills(runtime) == []
+    assert decision_status(runtime) == "EXECUTION_SUBMITTED"
+
+
+def test_between_runs_the_unsettled_orders_are_pending_not_breaks(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, db, venue, _run = late_batch
+
+    midday = run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW)
+    result = recorded_reconciliation(runtime, midday)
+
+    assert result["verdict"] == "PENDING_SETTLEMENT", {
+        key: result[key]
+        for key in (
+            "unexpected_remote_orders",
+            "runtime_open_orders",
+            "position_breaks",
+            "blocking_reasons",
+            "unresolved_submissions",
+        )
+    }
+    assert result["may_execute"] is True
+    assert result["position_breaks"] == []
+    assert result["positions_pending_settlement"] == 3
+    assert len(result["pending_settlement_orders"]) == 3
+    assert {
+        order for row in result["pending_position_findings"] for order in row["pending_orders"]
+    } == set(result["pending_settlement_orders"])
+    assert midday.outcome.report.status.is_success, midday.outcome.report.blockers
+
+
+def test_the_runtimes_own_working_order_is_not_counted_as_foreign(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    # AAA's order is still working at midday. It was matched against the
+    # runtime id, which no derived client id starts with, so it read as an
+    # order somebody else placed and blocked as unexpected.
+    runtime, db, venue, _run = late_batch
+
+    result = recorded_reconciliation(runtime, run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW))
+
+    assert result["runtime_open_orders"] == 1
+    assert result["unexpected_remote_orders"] == 0
+
+
+def test_a_fill_reported_after_the_execution_run_is_admitted_by_a_later_run(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, db, venue, _run = late_batch
+    run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW)
+
+    venue.trade_late()
+    venue.close_session()
+    observation = run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+
+    booked = booked_fills(runtime)
+    assert len(booked) == len(venue.fills) == 4
+    assert [event.effective_at for event in booked] == sorted(
+        event.effective_at for event in booked
+    )
+    assert decision_status(runtime) == "EXECUTION_COMPLETED"
+    result = recorded_reconciliation(runtime, observation)
+    assert result["verdict"] == "RECONCILED", result
+    assert result["positions_compared"] == 3
+
+
+def test_an_order_filled_before_its_execution_is_listed_stays_pending(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    # The venue marks an order filled before the execution is queryable. One
+    # read of the activities is never proof that nothing else filled.
+    runtime, db, venue, _run = late_batch
+    venue.trade_late(listed=False)
+
+    midday = run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW)
+
+    assert booked_fills(runtime) == []
+    assert recorded_reconciliation(runtime, midday)["verdict"] == "PENDING_SETTLEMENT"
+
+
+def test_a_difference_the_pending_orders_cannot_explain_is_a_break(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, db, venue, _run = late_batch
+    bought = Decimal(next(row["qty"] for row in venue.orders if row["symbol"] == "BBB"))
+    venue.extra["BBB"] = bought  # twice what the order could have bought
+
+    midday = run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW)
+    result = recorded_reconciliation(runtime, midday)
+
+    assert result["verdict"] == "BREAKS_BLOCKING", result
+    assert [row["subject"] for row in result["position_breaks"]] == ["COMPANY:2"]
+
+
+def test_once_every_order_is_terminal_a_remaining_difference_blocks(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, db, venue, _run = late_batch
+    venue.trade_late()
+    venue.close_session()
+    run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+
+    venue.extra["AAA"] = Decimal("0.5")
+    composition = compose_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+    try:
+        result = composition.environment.reconcile()
+    finally:
+        composition.close()
+
+    assert result["pending_settlement_orders"] == []
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["position_quantity_mismatches"] == 1
+
+
+def test_a_submitted_decision_is_not_recorded_as_a_missed_execution(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    # `run-due` expires every open decision whose execution window has closed
+    # before it runs a slot. A decision whose orders reached the venue in the
+    # window was not missed; its batch has not settled yet.
+    from stock_screener.paper_runtime import expire_pending_executions
+
+    runtime, _db, _venue, _run = late_batch
+
+    misses = expire_pending_executions(runtime.root, schedule=runtime.schedule, now=MIDDAY_NOW)
+
+    assert misses == ()
+    assert decision_status(runtime) == "EXECUTION_SUBMITTED"
+
+
+# -- AC4: no fill admitted twice -------------------------------------------- #
+
+
+def test_no_fill_is_admitted_twice_across_any_number_of_runs(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    from stock_screener.paper_operations.run_journal import OperationsRunJournal
+
+    runtime, db, venue, _run = late_batch
+    run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW)
+    venue.trade_late()
+    venue.close_session()
+    run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+    for _ in range(3):
+        composition = compose_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+        try:
+            composition.submit.settle(binding=runtime.binding, run_id="again", now=OBSERVATION_NOW)
+        finally:
+            composition.close()
+
+    admitted = [
+        dict(entry.evidence)["provider_execution_id"]
+        for entry in OperationsRunJournal(runtime.root).entries()
+        if str(entry.event_type) == "FILL_INGESTED"
+        and dict(entry.evidence).get("admission_result") == "ADMITTED"
+    ]
+    assert len(booked_fills(runtime)) == len(venue.fills) == 4
+    assert sorted(admitted) == sorted(row["id"] for row in venue.fills)
+
+
+# -- AC5: a fill that would still regress ----------------------------------- #
+
+
+def _deposit_after_the_fills(runtime: Any) -> None:
+    """Book a cash deposit timed after every execution of the batch."""
+    from stock_screener.portfolio_accounting import (
+        CashFlowDirection,
+        EventType,
+        ExternalCashFlowEvent,
+    )
+
+    store, ledger = ledger_of(runtime)
+    store.commit(
+        ledger,
+        ExternalCashFlowEvent(
+            event_id="DEPOSIT-2026-11-02",
+            event_type=EventType.EXTERNAL_CASH_FLOW,
+            effective_at="2026-11-02T18:00:00+00:00",
+            source_id="TEST_OPERATOR",
+            source_fingerprint="deposit-evidence",
+            direction=CashFlowDirection.DEPOSIT,
+            amount=Decimal("1000.00"),
+        ),
+    )
+
+
+def test_a_fill_that_would_regress_blocks_the_run_and_leaves_the_book_unchanged(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, db, venue, _run = late_batch
+    _deposit_after_the_fills(runtime)
+    _store, before = ledger_of(runtime)
+    venue.trade_late()
+    venue.close_session()
+
+    observation = run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+
+    _store, after = ledger_of(runtime)
+    assert str(observation.outcome.report.status) == "BLOCKED"
+    assert after.head_hash == before.head_hash
+    assert booked_fills(runtime) == []
+    reasons = recorded_reconciliation(runtime, observation)["blocking_reasons"]
+    assert any("FILL_ADMISSION_WOULD_REGRESS" in reason for reason in reasons), reasons
+
+
+def test_settlement_refuses_a_regressing_batch_by_name(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    from stock_screener.paper_runtime import Code, RuntimeBindingError
+
+    runtime, db, venue, _run = late_batch
+    _deposit_after_the_fills(runtime)
+    venue.trade_late()
+    composition = compose_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+    try:
+        with pytest.raises(RuntimeBindingError) as refusal:
+            composition.submit.settle(binding=runtime.binding, run_id="settle", now=OBSERVATION_NOW)
+    finally:
+        composition.close()
+
+    assert refusal.value.code == Code.FILL_ADMISSION_WOULD_REGRESS

@@ -348,10 +348,92 @@ an in-memory score store and a scripted paper venue, with sockets disabled:
 
 1. 2026-10-30 at 16:00 ET: the decision is recorded and nothing is submitted.
 2. 2026-11-02 at 09:35 ET: three orders are submitted. One fills in two
-   executions and one fills only half, and every execution is admitted to the
-   book.
-3. 2026-11-03 at 12:00 ET: the observation reconciles `RECONCILED`, with three
-   positions compared and no breaks.
+   executions and one fills half and is still working, so the batch has not
+   settled and nothing is admitted yet (P1-T10, below).
+3. 2026-11-03 at 12:00 ET: the half-filled order expired at the close. The run
+   settles the batch before its gates, every execution is admitted, and the
+   observation reconciles `RECONCILED` with three positions compared and no
+   breaks.
+
+### Every fill admitted once, in execution-time order (P1-T10)
+
+A batch of market orders fills on the venue's clock, not the runtime's. Two
+facts made admitting fills order by order, in the one read after the last order
+was sent, unsafe:
+
+- **Fills from different orders interleave.** The book and the execution journal
+  both refuse an event that takes effect before the last one they hold. With
+  order A filling at 09:35:10 and 09:35:30 and order B at 09:35:20, admitting
+  all of A first made B a regression, and the run failed with
+  `ACCOUNTING_ADMISSION_FAILED` after its orders were at the venue.
+- **A fill reported after that read was never admitted.** Nothing else on the
+  runtime path read fills, so the book stayed short, and since P1-T1 a short
+  book is a blocking break.
+
+`RUNTIME_FILL_SETTLEMENT_V1` (`RuntimeSubmissionAuthority.settle`,
+`paper_runtime/settlement.py`) settles a batch as a whole:
+
+1. An order is **outstanding** while the execution journal does not hold it
+   terminal with every fill applied.
+2. The venue is asked about each outstanding order. The batch settles only when
+   every order is terminal there (filled, cancelled, expired or rejected) and
+   its listed executions add up to the quantity the venue reports filled. One
+   read that lists fewer is "not visible yet", never "did not fill".
+3. Until then nothing of the batch is admitted, and no run waits for it. There is
+   no polling loop and no timeout.
+4. Once it settles, every fill of the batch is ordered by execution instant
+   (ties broken by the venue's execution id), rehearsed on a copy of the ledger
+   under the binding's accounting version, and only then admitted. An order the
+   venue expired, cancelled or rejected is recorded with the matching existing
+   journal event (`ORDER_EXPIRED` with its residual, `ORDER_CANCELLED`,
+   `ORDER_REJECTED`).
+
+Admission stays exactly once: the ledger ignores an event id it already holds,
+`FILL_INGESTED` records `DUPLICATE_IGNORED` for a re-presented fill, and a
+settlement interrupted part-way is completed, not repeated.
+
+**Who settles.** The execution run settles its batch right after the last order
+if the batch is already settled at the venue. Every later run settles first:
+the coordinator asks the environment to `settle_outstanding_fills` while reading
+back local state, before the health gates. So a batch that settled after its
+execution run reaches the book before that later run compares the book with the
+venue. It runs in every mode, because booking what the venue already filled is
+not a broker mutation. A decision stays `EXECUTION_SUBMITTED` until its batch
+settles and then becomes `EXECUTION_COMPLETED`. `expire_pending_executions` no
+longer marks a submitted decision `EXECUTION_MISSED`, because its orders reached
+the venue inside the window.
+
+**Reconciliation while a batch settles.** While orders are outstanding, the venue
+may lead the book on their securities by up to their quantity: up to the
+outstanding buys, down to the outstanding sells. A difference inside that band
+is reported under `pending_position_findings`, naming the orders. It is not a
+break. Any difference outside the band is a break. The verdict is
+`PENDING_SETTLEMENT` with `may_execute` true, and the new keys are
+`pending_settlement_orders` and `positions_pending_settlement`. Once nothing is
+outstanding, any remaining difference is a blocking break, as before.
+
+A working order the runtime placed is now recognised as its own. The adapter
+derives each client order id from the local order id alone (`ssx1-` plus a
+digest), and ownership was tested against the runtime id, which no derived id
+starts with. So every order left working counted as an
+`unexpected_remote_orders` break. Ownership is now the derived id of an order in
+the runtime's own execution journal.
+
+| Refusal | When | What happens |
+| --- | --- | --- |
+| `FILL_ADMISSION_WOULD_REGRESS` | a fill takes effect before an event the book or the execution journal already holds | nothing of the batch is written; in a later run the reconciliation names it as a blocking reason and the run is `BLOCKED`; in the execution run the decision is recorded `EXECUTION_SUBMITTED` and the refusal is raised |
+| `FILL_ADMISSION_REFUSED` | accounting would refuse a fill for another reason, or a fill's time cannot be read | as above |
+| `FILLS_AWAITING_SETTLEMENT` | an execution run finds an earlier batch still outstanding | no new plan is sized against a book still owed fills |
+
+Limits:
+
+- **An order the journal holds `SUBMITTED` but unacknowledged keeps its batch
+  open** until its submission is resolved. That condition already blocks
+  through `remote_state_unknown`.
+- **An order the venue reports terminal but the journal cannot close stays
+  outstanding.** The only such case is a venue reporting `filled` for less
+  than the runtime ordered. It is listed in the settlement outcome, and no new
+  plan is sized while it stands.
 
 ### Decision and execution are different events
 
