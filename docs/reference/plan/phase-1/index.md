@@ -13,7 +13,7 @@ rehearse before the 2026-12-31 decision.
 
 Why these tasks: running the system on 2026-12-01 found three defects that
 would stop the first unattended cycle even with every operator step done (T1,
-T2, and the missing install path in T3–T4). Reviewing T1 found a fourth (T8), and reviewing T2 found T9.
+T2, and the missing install path in T3–T4). Reviewing T1 found a fourth (T8), reviewing T2 found T9, and reviewing T8 found T10.
 T5 to T7 are what an operator needs to run the cycle unattended and to verify
 it.
 
@@ -25,6 +25,7 @@ status.
 - [P1-T1 — Reconcile the book to the broker by security, with quantities](P1-T1-reconcile-by-security.md)
 - [P1-T2 — Make the required-inputs gate check decision runs](P1-T2-required-inputs-gate.md)
 - [P1-T8 — An end-to-end simulated cycle; one accounting version throughout](P1-T8-end-to-end-cycle-test.md)
+- [P1-T10 — Admit every fill, in time order, including fills reported late](P1-T10-admit-every-fill-in-order.md) (priority)
 - [P1-T9 — `run-due` reports a strategy refusal as a blocked run, with its cause](P1-T9-run-due-refusals.md)
 - [P1-T3 — A read-only command that stages a deployment for review](P1-T3-deployment-plan-command.md)
 - [P1-T4 — A command that installs a reviewed deployment and rebinds](P1-T4-deployment-install-command.md)
@@ -32,4 +33,4 @@ status.
 - [P1-T6 — A scheduler kit for the operator's Mac](P1-T6-scheduler-kit.md)
 - [P1-T7 — The operator runbook](P1-T7-operator-runbook.md)
 
-**Done when** all nine are merged and `make check` passes on `main`.
+**Done when** all ten are merged and `make check` passes on `main`.
