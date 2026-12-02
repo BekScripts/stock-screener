@@ -398,7 +398,11 @@ the coordinator asks the environment to `settle_outstanding_fills` while reading
 back local state, before the health gates. So a batch that settled after its
 execution run reaches the book before that later run compares the book with the
 venue. It runs in every mode, because booking what the venue already filled is
-not a broker mutation. A decision stays `EXECUTION_SUBMITTED` until its batch
+not a broker mutation, and always under the run lease. The ledger and the
+execution journal have no file lock of their own, so the lease is what stops two
+processes appending the same fill. If another run holds the lease, nothing is
+settled and `NO_OVERLAPPING_RUN` blocks the run. A decision stays
+`EXECUTION_SUBMITTED` until its batch
 settles and then becomes `EXECUTION_COMPLETED`. `expire_pending_executions` no
 longer marks a submitted decision `EXECUTION_MISSED`, because its orders reached
 the venue inside the window.

@@ -1039,9 +1039,7 @@ class PaperOperationsCoordinator:
         # into — the coordinator learns nothing about fills, it only lets the
         # environment finish recording what has already happened. A refusal is
         # the environment's to report through its reconciliation.
-        settle = getattr(self.environment, "settle_outstanding_fills", None)
-        if callable(settle):
-            settle(run_id=run_id, now=now, journal=self._journal, clock=self.clock)
+        self._settle_under_lease(run_id=run_id, account=account, now=now)
 
         if state is RunState.RECOVERING:
             state = self._advance(run_id, state, RunState.HEALTH_CHECK, "evaluating gates")
@@ -1168,6 +1166,45 @@ class PaperOperationsCoordinator:
             gate=gate,
             recovered=resumed,
         )
+
+    def _settle_under_lease(self, *, run_id: str, account: str, now: str) -> None:
+        """Let the environment settle earlier fills, holding the run lease.
+
+        Settlement appends to the accounting ledger and the execution journal,
+        and neither has a file lock of its own: the lease is the only thing
+        that stops two processes appending the same fill, which would leave a
+        book that no longer replays. So the lease is taken for this step in
+        every mode, including one that never mutates the venue. If another run
+        holds it, nothing is settled and `NO_OVERLAPPING_RUN` blocks this run,
+        exactly as it would have; a crashed holder is recovered first, never
+        overtaken. A lease this run already held is left held.
+
+        Args:
+            run_id: The run.
+            account: The account binding the lease covers.
+            now: The operational instant.
+
+        Raises:
+            OperationsError: Whatever the lease store raises other than
+                `RUN_ALREADY_ACTIVE`.
+        """
+        settle = getattr(self.environment, "settle_outstanding_fills", None)
+        if not callable(settle):
+            return
+        already_held = self._leases.held_by() == run_id
+        try:
+            self._leases.acquire(
+                run_id=run_id, account_binding_fingerprint=account, clock=self.clock
+            )
+        except OperationsError as exc:
+            if exc.code == Code.RUN_ALREADY_ACTIVE:
+                return
+            raise
+        try:
+            settle(run_id=run_id, now=now, journal=self._journal, clock=self.clock)
+        finally:
+            if not already_held:
+                self._leases.release(run_id=run_id, clock=self.clock)
 
     def _advance(self, run_id: str, current: RunState, proposed: RunState, detail: str) -> RunState:
         """Record a legal state transition.
