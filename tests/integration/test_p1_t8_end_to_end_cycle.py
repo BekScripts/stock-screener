@@ -1025,3 +1025,102 @@ def test_settlement_refuses_a_regressing_batch_by_name(
         composition.close()
 
     assert refusal.value.code == Code.FILL_ADMISSION_WOULD_REGRESS
+
+
+# -- settlement holds the run lease ----------------------------------------- #
+
+
+def _execution_journal_head(runtime: Any) -> str:
+    """The runtime execution journal's head hash."""
+    from stock_screener.execution import ExecutionStore
+
+    store = ExecutionStore(
+        runtime.root / RUNTIME_DIRECTORY / "execution",
+        generation=runtime.binding.execution_journal_generation,
+    )
+    return str(store.load_journal().head_hash)
+
+
+def test_a_run_settles_nothing_while_another_run_holds_the_lease(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    # The ledger and the execution journal have no file lock of their own; the
+    # lease is what stops two processes appending the same fill.
+    from stock_screener.paper_operations import RunLeaseStore
+
+    runtime, db, venue, _run = late_batch
+    venue.trade_late()
+    venue.close_session()
+    RunLeaseStore(runtime.root).acquire(
+        run_id="another-run", account_binding_fingerprint=runtime.account, clock=runtime.clock
+    )
+    _store, before = ledger_of(runtime)
+    journal_before = _execution_journal_head(runtime)
+
+    observation = run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+
+    _store, after = ledger_of(runtime)
+    report = observation.outcome.report
+    assert after.head_hash == before.head_hash
+    assert _execution_journal_head(runtime) == journal_before
+    assert str(report.status) == "BLOCKED"
+    assert "NO_OVERLAPPING_RUN: RUN_ALREADY_ACTIVE" in report.blockers
+
+
+def test_a_settling_run_releases_the_lease_it_took(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    from stock_screener.paper_operations import RunLeaseStore
+
+    runtime, db, venue, _run = late_batch
+    venue.trade_late()
+    venue.close_session()
+
+    run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+
+    assert len(booked_fills(runtime)) == 4
+    assert RunLeaseStore(runtime.root).held_by() is None
+
+
+# -- no new plan over an unsettled batch ------------------------------------ #
+
+
+class _PermitAll:
+    """A submission gate that permits every order; never consulted here."""
+
+    def require(self, *, context: str, expected_account: str) -> None:
+        """Permit."""
+
+
+def test_an_execution_over_an_unsettled_batch_is_refused_and_sends_nothing(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    # AAA's order is still working, so the earlier batch is outstanding. A new
+    # plan sized now would be sized against a book short of what the venue
+    # already filled.
+    from stock_screener.paper_runtime import Code, RuntimeBindingError, StrategyDecisionStore
+
+    runtime, db, venue, _run = late_batch
+    decision = StrategyDecisionStore(runtime.root).require("2026-10-30").decision
+    posts_before = len(venue.mutations)
+    _store, before = ledger_of(runtime)
+
+    composition = compose_slot(runtime, venue=venue, db=db, now=EXECUTION_NOW)
+    try:
+        with pytest.raises(RuntimeBindingError) as refusal:
+            composition.submit(
+                decision=decision,
+                gate=_PermitAll(),
+                account=runtime.account,
+                run_id="a-later-execution",
+                now=EXECUTION_NOW,
+                binding=runtime.binding,
+                mode=OperationsMode.EXTERNAL_PAPER,
+            )
+    finally:
+        composition.close()
+
+    _store, after = ledger_of(runtime)
+    assert refusal.value.code == Code.FILLS_AWAITING_SETTLEMENT
+    assert len(venue.mutations) == posts_before
+    assert after.head_hash == before.head_hash
