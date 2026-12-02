@@ -42,14 +42,16 @@ The full list, in order and with owners, is milestone M1 of the
 [plan](plan/index.md). In short:
 
 **Three defects found by running the system on 2026-12-01**, which would stop
-the first cycle even with every operator step done:
+the first cycle even with every operator step done (one fixed):
 
 1. **The reconciliation cannot match a held position.** It reads the book as
    `ledger.state`, which does not exist, so the book is always empty; and a
    ticker lookup could not match its `("COMPANY", n)` keys anyway. With one
    position held on both sides it reports `BREAKS_BLOCKING`, so the runtime
    would halt itself the morning after its first fill. It also never compares
-   quantities. Fix in review: P1-T1, PR #27.
+   quantities. **Fixed 2026-12-02** (P1-T1, PR #27): positions are matched by
+   security through the bound mapping and compared exactly, and an unreadable
+   book or a missing mapping blocks.
 2. **No operator command installs the deployment.** The rebind and the six
    artefact writers are tested but only callable from Python.
 3. **The required-inputs gate passes on an empty list.** Production never gives
