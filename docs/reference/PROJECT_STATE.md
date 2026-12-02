@@ -42,7 +42,7 @@ The full list, in order and with owners, is milestone M1 of the
 [plan](plan/index.md). In short:
 
 **Three defects found by running the system on 2026-12-01**, which would stop
-the first cycle even with every operator step done (one fixed):
+the first cycle even with every operator step done (two fixed):
 
 1. **The reconciliation cannot match a held position.** It reads the book as
    `ledger.state`, which does not exist, so the book is always empty; and a
@@ -57,15 +57,25 @@ the first cycle even with every operator step done (one fixed):
 3. **The required-inputs gate passes on an empty list.** Production never gives
    the runtime its score date, so the presence and freshness checks see
    nothing. The strategy's own same-day check still refuses missing scores.
+   **Fixed 2026-12-02** (P1-T2, PR #33): a decision now requires its
+   session's stored scores.
 
 **One gap in verification:** orders and fills are not recorded durably, so the
 reconciliation cannot compare the journal (`NOT_AVAILABLE`). It does not block
 a run.
 
-**Found in review on 2026-12-02:** the ledger is replayed under different
+**Found in review on 2026-12-02, and the most serious open item:** the runtime
+reads fills once, straight after submitting, and admits them order by order.
+Fills reported after that read are never booked, and fills from different
+orders that interleave in time are refused by the ledger's time-order rule.
+With well over a hundred market orders at the open, either would stop the first
+execution or halt the runtime the next morning. P1-T10.
+
+**Also found in review on 2026-12-02:** the ledger is replayed under different
 accounting versions on the same path (V1 in the runtime's submission authority,
 V2 in the execution engine), and the version is part of the state fingerprint.
-No test runs a whole cycle through the production wiring. Both are P1-T8.
+No test runs a whole cycle through the production wiring. Both are P1-T8
+(fix in review, PR #35).
 
 **Owner steps:** choose the machine that runs at 16:00 and 09:35 ET, approve the
 refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
