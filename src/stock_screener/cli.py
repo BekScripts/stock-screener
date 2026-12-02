@@ -9800,6 +9800,7 @@ def paper_ops_runtime_smoke_command() -> None:
         AlphaTraderPaperOperationsEnvironment,
         RuntimeBindingError,
         active_binding,
+        installed_symbol_mapping,
     )
     from stock_screener.paper_runtime.profiles import (
         execution_timing_profile,
@@ -9824,6 +9825,10 @@ def paper_ops_runtime_smoke_command() -> None:
     now = datetime.now(UTC).isoformat()
     try:
         strategy = _bound_strategy(root, binding)
+        # The bound routing map, which is what attributes a venue position to
+        # the book's security. Absent is an answer — reconciliation then blocks
+        # on any holding — but a map that is not the bound one is refused.
+        mapping = installed_symbol_mapping(root, binding=binding)
     except RuntimeBindingError as exc:
         typer.echo(f"STOPPED: {exc}")
         raise typer.Exit(code=1) from exc
@@ -9838,7 +9843,7 @@ def paper_ops_runtime_smoke_command() -> None:
         raise typer.Exit(code=1) from exc
     try:
         environment = AlphaTraderPaperOperationsEnvironment(
-            root=root, binding=binding, adapter=_runtime_adapter(run)
+            root=root, binding=binding, adapter=_runtime_adapter(run), mapping=mapping
         )
         typer.echo("")
         typer.echo("  1/5  bound ledger lineages")
@@ -9860,8 +9865,13 @@ def paper_ops_runtime_smoke_command() -> None:
             "may_execute",
             "unexpected_remote_orders",
             "unexplained_remote_positions",
+            "position_quantity_mismatches",
+            "missing_remote_positions",
+            "position_comparison",
         ):
             typer.echo(f"       {key:26} : {reconciliation[key]}")
+        for reason in reconciliation["blocking_reasons"]:
+            typer.echo(f"       {'blocking reason':26} : {reason}")
         typer.echo(
             f"       {'accounting head':26} : {environment.accounting_state_fingerprint()[:16]}…"
         )
@@ -9953,6 +9963,7 @@ def paper_ops_soak_arm_v2_command(
         AlphaTraderPaperOperationsEnvironment,
         RuntimeBindingError,
         active_binding,
+        installed_symbol_mapping,
     )
     from stock_screener.paper_runtime.binding import RUNTIME_DIRECTORY
     from stock_screener.paper_runtime.operational_calendar import (
@@ -9992,6 +10003,10 @@ def paper_ops_soak_arm_v2_command(
         # Resolved from the binding, not chosen here: arming a soak against a
         # strategy the runtime would not run would preregister the wrong rules.
         strategy = _bound_strategy(root, binding)
+        # The bound routing map, so reconciliation matches venue positions to
+        # the book by security. Absent blocks on any holding; not the bound
+        # one is refused here.
+        mapping = installed_symbol_mapping(root, binding=binding)
     except RuntimeBindingError as exc:
         typer.echo(f"STOPPED: {exc}")
         raise typer.Exit(code=1) from exc
@@ -10043,7 +10058,10 @@ def paper_ops_soak_arm_v2_command(
         raise typer.Exit(code=1) from exc
     try:
         environment = AlphaTraderPaperOperationsEnvironment(
-            root=root, binding=binding, adapter=_runtime_adapter(run)
+            root=root,
+            binding=binding,
+            adapter=_runtime_adapter(run),
+            mapping=mapping,
         )
         environment.require_generations()
         integrity = environment.verify_local_integrity()
@@ -10056,6 +10074,7 @@ def paper_ops_soak_arm_v2_command(
         problems.append("the venue did not prove the bound paper account")
     if not reconciliation["may_execute"]:
         problems.append(f"reconciliation is {reconciliation['verdict']}")
+        problems.extend(reconciliation["blocking_reasons"])
     if not integrity["execution_journal_verified"]:
         problems.append("the execution journal did not verify")
     if not integrity["accounting_ledger_verified"]:
@@ -10070,6 +10089,11 @@ def paper_ops_soak_arm_v2_command(
         f"       unexpected orders / positions: "
         f"{reconciliation['unexpected_remote_orders']} / "
         f"{reconciliation['unexplained_remote_positions']}"
+    )
+    typer.echo(
+        f"       quantity mismatches / missing at venue: "
+        f"{reconciliation['position_quantity_mismatches']} / "
+        f"{reconciliation['missing_remote_positions']}"
     )
 
     typer.echo("  4/6  incidents and control state")

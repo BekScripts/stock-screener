@@ -57,6 +57,7 @@ __all__ = [
     "SYMBOL_MAPPING_FILENAME",
     "OperatorInputStatus",
     "authored_risk_policy_body",
+    "installed_symbol_mapping",
     "operator_input_status",
     "read_account_identity",
     "read_deployment_capability",
@@ -442,6 +443,41 @@ def read_symbol_mapping(root: Path, *, expected_fingerprint: str = "") -> Any:
         what="the authored symbol mapping",
     )
     return mapping
+
+
+def installed_symbol_mapping(root: Path, *, binding: Any) -> Any:
+    """Read the runtime's bound symbol mapping where one is installed.
+
+    For read-only paths — the runtime smoke check, arming a soak — that
+    reconcile but do not route an order, and so must run on a root with no
+    mapping yet. The mapping is pinned exactly as the composition root pins
+    it. A mapping that is present but malformed or not the bound one is still
+    refused: only its absence is an answer.
+
+    Args:
+        root: The operations root.
+        binding: The binding in force. Its `symbol_mapping_fingerprint`, where
+            it names one, is the pin.
+
+    Returns:
+        The `SymbolMapping`, or `None` when none has been authored. A caller
+        reconciling with `None` gets a blocking verdict whenever either side
+        holds anything.
+
+    Raises:
+        RuntimeBindingError: `RUNTIME_OPERATOR_INPUT_UNREADABLE` or
+            `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH`, as
+            `read_symbol_mapping` raises them.
+    """
+    try:
+        return read_symbol_mapping(
+            root,
+            expected_fingerprint=str(getattr(binding, "symbol_mapping_fingerprint", "") or ""),
+        )
+    except RuntimeBindingError as exc:
+        if exc.code == Code.RUNTIME_SYMBOL_MAPPING_NOT_AUTHORED:
+            return None
+        raise
 
 
 def stored_marks(*, settings: Any, mapping: Any, as_of: str = "") -> dict[str, Decimal]:

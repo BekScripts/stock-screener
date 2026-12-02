@@ -221,12 +221,19 @@ def runtime(
     return {"root": root, "binding": binding, "report": report}
 
 
-def environment(runtime: Any, *, adapter: FakeAdapter | None = None, score_as_of: str = "") -> Any:
+def environment(
+    runtime: Any,
+    *,
+    adapter: FakeAdapter | None = None,
+    score_as_of: str = "",
+    mapping: Any = None,
+) -> Any:
     """Build the concrete environment over a bootstrapped runtime."""
     return AlphaTraderPaperOperationsEnvironment(
         root=runtime["root"],
         binding=runtime["binding"],
         adapter=adapter if adapter is not None else FakeAdapter(),
+        mapping=mapping,
         score_as_of=score_as_of,
     )
 
@@ -632,3 +639,256 @@ def test_a_stale_cross_section_blocks_the_decision(
         planner(run_id="opsrun-decide", mode=None, gate=None, account=ACCOUNT, clock=None)
 
     assert StrategyDecisionStore(runtime["root"]).read(DECISION_SESSION) is None
+
+
+# --------------------------------------------------------------------------
+# P1-T1: the book is reconciled to the broker by security, with quantities
+# --------------------------------------------------------------------------
+
+#: When the test fills land: after the bootstrap's opening balance.
+FILL_AT = "2026-11-02T14:35:00+00:00"
+
+
+def hold(runtime: Any, identity_id: int, quantity: str) -> None:
+    """Commit a real buy fill into the runtime's bound accounting book.
+
+    Goes through `PortfolioStore.commit` at the bound generation and engine
+    version, so the book the environment reads is one the accounting package
+    produced — keyed by durable identity, not by a test double's shape.
+    """
+    from stock_screener.portfolio_accounting import (
+        EventType,
+        FillEvent,
+        PortfolioStore,
+        StrategySlice,
+    )
+
+    binding = runtime["binding"]
+    store = PortfolioStore(
+        runtime["root"] / "runtime" / "portfolio",
+        accounting_version=binding.accounting_engine_version,
+        generation=binding.accounting_generation,
+    )
+    store.commit(
+        store.load_ledger(),
+        FillEvent(
+            event_id=f"fill-{identity_id}-{quantity}",
+            event_type=EventType.FILL,
+            effective_at=FILL_AT,
+            source_id="P1_T1_TEST_FILL",
+            source_fingerprint=f"fp-fill-{identity_id}",
+            identity=SecurityIdentity(kind="COMPANY", identity_id=identity_id),
+            quantity=Decimal(quantity),
+            price=Decimal("100.00"),
+            attribution=(
+                StrategySlice(strategy_id=binding.strategy_id, quantity=Decimal(quantity)),
+            ),
+        ),
+    )
+
+
+def at_broker(symbol: str, quantity: str) -> Any:
+    """One holding as the venue reports it."""
+    from stock_screener.execution.external import ExternalPosition
+
+    return ExternalPosition(symbol=symbol, quantity=Decimal(quantity))
+
+
+def mapped(**symbols: int) -> Any:
+    """A declared symbol mapping, venue symbol to company identity."""
+    from stock_screener.execution.external import SymbolMapping
+
+    return SymbolMapping.from_symbols(
+        {("COMPANY", identity_id): symbol for symbol, identity_id in symbols.items()}
+    )
+
+
+def reconcile_with(runtime: Any, *positions: Any, mapping: Any) -> dict[str, Any]:
+    """Reconcile the runtime against a venue holding `positions`."""
+    adapter = FakeAdapter(positions=tuple(positions))
+    result: dict[str, Any] = environment(runtime, adapter=adapter, mapping=mapping).reconcile()
+    return result
+
+
+@pytest.mark.integration
+def test_a_position_held_on_both_sides_in_the_same_quantity_reconciles(runtime: Any) -> None:
+    hold(runtime, 1, "10")
+
+    result = reconcile_with(runtime, at_broker("AAA", "10"), mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "RECONCILED"
+    assert result["may_execute"] is True
+    assert result["unexplained_remote_positions"] == 0
+    assert result["position_quantity_mismatches"] == 0
+    assert result["missing_remote_positions"] == 0
+
+
+@pytest.mark.integration
+def test_a_security_held_in_different_quantities_blocks(runtime: Any) -> None:
+    hold(runtime, 1, "10")
+
+    result = reconcile_with(runtime, at_broker("AAA", "7"), mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+    assert result["position_quantity_mismatches"] == 1
+    assert result["unexplained_remote_positions"] == 0
+    assert result["missing_remote_positions"] == 0
+
+
+@pytest.mark.integration
+def test_a_security_the_book_holds_and_the_broker_does_not_blocks(runtime: Any) -> None:
+    hold(runtime, 1, "10")
+
+    result = reconcile_with(runtime, mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+    assert result["missing_remote_positions"] == 1
+    assert result["position_quantity_mismatches"] == 0
+
+
+@pytest.mark.integration
+def test_a_broker_symbol_the_mapping_does_not_know_is_unexplained(runtime: Any) -> None:
+    result = reconcile_with(runtime, at_broker("ZZZ", "5"), mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+    assert result["unexplained_remote_positions"] == 1
+
+
+@pytest.mark.integration
+def test_a_mapped_security_the_book_does_not_hold_is_unexplained(runtime: Any) -> None:
+    result = reconcile_with(runtime, at_broker("AAA", "5"), mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+    assert result["unexplained_remote_positions"] == 1
+    assert result["missing_remote_positions"] == 0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("book", "broker"),
+    [("10", None), (None, "10"), ("10", "10")],
+    ids=["book-only", "broker-only", "both"],
+)
+def test_without_a_mapping_a_held_position_blocks_and_names_the_mapping(
+    runtime: Any, book: str | None, broker: str | None
+) -> None:
+    if book is not None:
+        hold(runtime, 1, book)
+    positions = () if broker is None else (at_broker("AAA", broker),)
+
+    result = reconcile_with(runtime, *positions, mapping=None)
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+    assert result["position_comparison"] == "BLOCKED_NO_SYMBOL_MAPPING"
+    assert any("symbol mapping" in reason for reason in result["blocking_reasons"])
+
+
+@pytest.mark.integration
+def test_without_a_mapping_an_empty_book_and_an_empty_account_reconcile(runtime: Any) -> None:
+    result = reconcile_with(runtime, mapping=None)
+
+    assert result["verdict"] == "RECONCILED"
+    assert result["may_execute"] is True
+    assert result["blocking_reasons"] == []
+
+
+@pytest.mark.integration
+def test_a_fractional_quantity_that_matches_exactly_reconciles(runtime: Any) -> None:
+    hold(runtime, 1, "2.5")
+
+    result = reconcile_with(runtime, at_broker("AAA", "2.5"), mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "RECONCILED"
+    assert result["may_execute"] is True
+
+
+@pytest.mark.integration
+def test_a_fractional_quantity_that_differs_by_one_unit_blocks(runtime: Any) -> None:
+    hold(runtime, 1, "2.5")
+
+    result = reconcile_with(runtime, at_broker("AAA", "2.499999"), mapping=mapped(AAA=1))
+
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["position_quantity_mismatches"] == 1
+
+
+@pytest.mark.integration
+def test_the_persisted_reconciliation_carries_every_position_count(runtime: Any) -> None:
+    import json
+
+    hold(runtime, 1, "10")
+    env = environment(
+        runtime, adapter=FakeAdapter(positions=(at_broker("AAA", "7"),)), mapping=mapped(AAA=1)
+    )
+
+    env.persist_reconciliation(result=env.reconcile(), run_id="opsrun-p1t1", now=FILL_AT)
+
+    path = runtime["root"] / "runtime" / "reconciliations" / "opsrun-p1t1.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))["result"]
+    assert stored["position_quantity_mismatches"] == 1
+    assert stored["missing_remote_positions"] == 0
+    assert stored["unexplained_remote_positions"] == 0
+    assert [row["subject"] for row in stored["position_breaks"]] == ["COMPANY:1"]
+
+
+@pytest.mark.integration
+def test_every_production_construction_of_the_environment_passes_a_mapping() -> None:
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "src" / "stock_screener"
+    constructions = [
+        (path.name, node)
+        for path in sorted(source.rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", "") == "AlphaTraderPaperOperationsEnvironment"
+    ]
+
+    assert len(constructions) == 3
+    assert [
+        name
+        for name, node in constructions
+        if not any(keyword.arg == "mapping" for keyword in node.keywords)
+    ] == []
+
+
+@pytest.mark.integration
+def test_the_installed_mapping_is_none_where_none_is_authored(runtime: Any) -> None:
+    from stock_screener.paper_runtime import installed_symbol_mapping
+
+    assert installed_symbol_mapping(runtime["root"], binding=runtime["binding"]) is None
+
+
+@pytest.mark.integration
+def test_the_installed_mapping_is_the_authored_one(runtime: Any) -> None:
+    from stock_screener.paper_runtime import installed_symbol_mapping, write_symbol_mapping
+
+    write_symbol_mapping(runtime["root"], [{"kind": "COMPANY", "identity_id": 1, "symbol": "AAA"}])
+
+    installed = installed_symbol_mapping(runtime["root"], binding=runtime["binding"])
+
+    assert installed is not None
+    assert installed.identity_key_for("AAA") == ("COMPANY", 1)
+
+
+@pytest.mark.integration
+def test_an_installed_mapping_that_is_not_the_bound_one_is_refused(runtime: Any) -> None:
+    from types import SimpleNamespace
+
+    from stock_screener.paper_runtime import (
+        RuntimeBindingError,
+        installed_symbol_mapping,
+        write_symbol_mapping,
+    )
+
+    write_symbol_mapping(runtime["root"], [{"kind": "COMPANY", "identity_id": 1, "symbol": "AAA"}])
+    pinned = SimpleNamespace(symbol_mapping_fingerprint="0" * 64)
+
+    with pytest.raises(RuntimeBindingError, match="digests to"):
+        installed_symbol_mapping(runtime["root"], binding=pinned)
