@@ -27,15 +27,15 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T1](phase-1/P1-T1-reconcile-by-security.md) | Reconcile the book to the broker by security, with quantities | agent | — | merged (#27) |
 | [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | merged (#33) |
 | [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | merged (#39) |
-| [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds (revised 2026-12-02: V1 → V4 by `revise_deployment`) | agent | P1-T3 | approved (#42) |
+| [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds (revised 2026-12-02: V1 → V4 by `revise_deployment`) | agent | P1-T3 | merged (#42) |
 | [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | ready |
 | [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | ready |
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
 | [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | merged (#35) |
 | [P1-T9](phase-1/P1-T9-run-due-refusals.md) | `run-due` reports a strategy refusal as a blocked run, with its cause | agent | P1-T2 | merged (#38) |
 | [P1-T10](phase-1/P1-T10-admit-every-fill-in-order.md) | **Admit every fill, in time order, including late ones** (priority) | agent | P1-T8 | merged (#37) |
-| [P1-T11](phase-1/P1-T11-draft-the-deployment-grant.md) | Draft the strategy grant for a staged universe | agent | P1-T3 | ready |
-| [P1-T12](phase-1/P1-T12-pin-the-risk-policy.md) | Pin the risk policy at composition | agent | P1-T4 | ready after #42 |
+| [P1-T11](phase-1/P1-T11-draft-the-deployment-grant.md) | Draft the strategy grant for a staged universe | agent | P1-T3 | approved (#44) |
+| [P1-T12](phase-1/P1-T12-pin-the-risk-policy.md) | Pin the risk policy at composition | agent | P1-T4 | ready |
 
 ### Follow-ups found in review
 
