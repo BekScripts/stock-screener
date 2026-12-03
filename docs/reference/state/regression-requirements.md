@@ -588,6 +588,30 @@ built by the production chain: P1-T3 stages, P1-T11 grants and P1-T4 installs.
 | `test_under_the_earlier_approval_its_declared_substitute_is_read_from_the_file` | under `paper_risk_policy()`, only the declared-unrepresentable `max_positions` follows the file |
 | `test_under_the_earlier_approval_any_other_edited_limit_is_refused` | every other limit is still pinned under that approval |
 
+P1-T5 (added 2026-12-03) pins the journal comparison in
+`tests/integration/test_p1_t8_end_to_end_cycle.py`, in its own section, on
+P1-T8's scripted venue and production composition.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_settled_execution_reports_the_journal_comparison_reconciled` | after a settled execution the report carries a verdict, and a clean one is `RECONCILED` |
+| `test_a_runtime_that_has_sent_nothing_compares_no_orders_and_reconciles` | a runtime with no orders compares none and is not blocked |
+| `test_a_venue_fill_beyond_the_journal_on_a_settled_order_blocks` | the venue reporting more filled than the journal blocks, with the positions agreeing |
+| `test_an_acknowledged_order_the_venue_does_not_know_blocks` | an acknowledged, unfilled order the venue lacks is `REMOTE_ORDER_NOT_FOUND` |
+| `test_a_filled_order_the_venue_does_not_know_blocks` | a filled order the venue lacks is `LOCAL_FILL_MISSING_REMOTE` |
+| `test_a_missing_or_tampered_order_record_blocks` | an edited record, a removed tail, a removed journal and anchor, and a removed store each block by name |
+| `test_a_venue_that_cannot_be_asked_about_an_order_blocks` | a venue that refuses to answer is not agreement |
+| `test_a_submission_since_the_epoch_the_journal_lacks_blocks` | an intent with no journaled order means the journal is missing orders |
+| `test_a_submission_from_before_the_epoch_is_not_this_runtimes` | the canary's earlier orders are not the runtime's |
+| `test_between_sessions_an_unsettled_partial_fill_is_pending_in_the_journal` | a batch still settling is pending, not a break |
+| `test_partial_fills_completed_the_next_session_reconcile_the_journal` | partial fills across two sessions reconcile once they settle |
+| `test_an_order_that_expired_part_filled_carries_the_reviewed_warning_only` | a part-filled expiry warns as the reviewed rule says and blocks nothing |
+| `test_a_cash_difference_at_the_venue_does_not_block` | P1-T5 adds no cash comparison |
+
+`test_the_journal_records_no_quantity_of_its_own` (P2.4I) is unchanged: the
+comparison reads `ORDER_CREATED` and `ORDER_FILLED`, and `FILL_APPLIED` still
+carries no quantity.
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

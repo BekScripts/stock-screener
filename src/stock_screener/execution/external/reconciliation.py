@@ -54,6 +54,7 @@ __all__ = [
     "ExternalBreakSeverity",
     "ExternalReconciliationResult",
     "ReconciliationVerdict",
+    "order_breaks",
     "position_breaks",
     "reconcile_external",
 ]
@@ -190,23 +191,36 @@ _SEVERITY_ORDER = {
 }
 
 
-def _order_breaks(
+def order_breaks(
     orders: Sequence[Order],
     remote_orders: Sequence[ExternalOrderSnapshot],
     local_filled: Mapping[str, Decimal],
+    *,
+    client_order_id_limit: int = 48,
 ) -> list[ExternalBreak]:
     """Compare the journal's orders against the venue's.
+
+    The one order comparison: `reconcile_external` uses it, and so does the
+    paper runtime's operational reconciliation, so the two cannot come to
+    disagree about what an order break is. The runtime compares positions with
+    `position_breaks` itself, with its own allowance for unsettled orders, and
+    does not compare cash, so it calls this rather than the whole sweep.
 
     Args:
         orders: Local orders that were submitted.
         remote_orders: What the venue reports.
         local_filled: Filled quantity per local order id, from the journal.
+        client_order_id_limit: The provider's longest client id, which the
+            client id each local order was sent under was derived with. The
+            default is the one `reconcile_external` has always used.
 
     Returns:
         The findings.
     """
     findings: list[ExternalBreak] = []
-    by_client_id = {client_order_id_for(order.order_id): order for order in orders}
+    by_client_id = {
+        client_order_id_for(order.order_id, limit=client_order_id_limit): order for order in orders
+    }
     seen: set[str] = set()
 
     for snapshot in remote_orders:
@@ -422,7 +436,7 @@ def reconcile_external(
     Returns:
         The findings and the verdict. Never a repair, and never a modified book.
     """
-    findings = _order_breaks(orders, remote_orders, local_filled)
+    findings = order_breaks(orders, remote_orders, local_filled)
     position_findings, positions_compared = position_breaks(state, remote_account, mapping)
     findings.extend(position_findings)
 

@@ -55,6 +55,23 @@ binds, declares no field unrepresentable, so a runtime installed by P1-T4 is
 pinned on every limit. Only a V2 or V3 binding issued with the earlier approval
 carries this gap.
 
+**The journal comparison reads every journaled order from the venue on every
+reconciliation (P1-T5).** One `read_order` request per order the runtime has
+ever sent, each time any run reconciles. The venue's `status=all` listing is
+not used instead: the adapter reads one page of it (50 rows on the real
+account, as `execution/external/alpaca.py` records), so orders past the first
+page would read as unknown. The cost grows with every order the
+runtime sends and is never bounded. A paginated listing, or
+comparing a terminal order only until it has once agreed, would bound it; both
+are changes to what is compared, and neither is made here.
+
+**An order that ended part-filled warns on every reconciliation after it
+(P1-T5).** The reviewed comparison reports a terminal order with quantity
+outstanding as `REMOTE_ORDER_MISMATCH`, a warning, even when the journal
+records the same expiry. So `journal_comparison` reads `BREAKS_WARNING` from
+then on. It blocks nothing, and the top-level verdict is unaffected. Changing
+what the reviewed comparison decides is out of P1-T5's scope.
+
 **On a V1 runtime, the staged account identity is tied to the books through a
 digest equality (P1-T4).** A V1 binding records only `account_binding_fingerprint`,
 which also digests capabilities and cannot be reproduced from an identity. The
