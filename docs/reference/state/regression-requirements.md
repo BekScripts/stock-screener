@@ -600,13 +600,39 @@ P1-T8's scripted venue and production composition.
 | `test_an_acknowledged_order_the_venue_does_not_know_blocks` | an acknowledged, unfilled order the venue lacks is `REMOTE_ORDER_NOT_FOUND` |
 | `test_a_filled_order_the_venue_does_not_know_blocks` | a filled order the venue lacks is `LOCAL_FILL_MISSING_REMOTE` |
 | `test_a_missing_or_tampered_order_record_blocks` | an edited record, a removed tail, a removed journal and anchor, and a removed store each block by name |
-| `test_a_venue_that_cannot_be_asked_about_an_order_blocks` | a venue that refuses to answer is not agreement |
+| `test_a_venue_that_cannot_be_asked_about_an_order_blocks` | an order the history does not list, which the venue then refuses to answer about, is not agreement |
+| `test_a_reconciliation_lists_the_history_once_and_asks_about_no_listed_order` | one history page from the bootstrap epoch, and no single-order read for an order it lists |
+| `test_an_order_the_history_does_not_list_is_asked_about_by_itself` | a missing row is asked about, not read as the order not existing |
+| `test_an_order_history_that_cannot_be_read_blocks_without_asking_order_by_order` | an unreadable history blocks, and is not replaced by one read per order |
 | `test_a_submission_since_the_epoch_the_journal_lacks_blocks` | an intent with no journaled order means the journal is missing orders |
 | `test_a_submission_from_before_the_epoch_is_not_this_runtimes` | the canary's earlier orders are not the runtime's |
 | `test_between_sessions_an_unsettled_partial_fill_is_pending_in_the_journal` | a batch still settling is pending, not a break |
 | `test_partial_fills_completed_the_next_session_reconcile_the_journal` | partial fills across two sessions reconcile once they settle |
 | `test_an_order_that_expired_part_filled_carries_the_reviewed_warning_only` | a part-filled expiry warns as the reviewed rule says and blocks nothing |
 | `test_a_cash_difference_at_the_venue_does_not_block` | P1-T5 adds no cash comparison |
+
+The venue requests the comparison makes are pinned in
+`tests/integration/test_p1_t5_order_history.py`. It covers the adapter's paging
+over a scripted transport, and the comparison over a real, anchored journal of
+600 orders.
+
+| Test | Protects |
+| --- | --- |
+| `test_the_history_is_asked_for_oldest_first_from_the_moment_at_the_largest_page` | the first page is `status=all`, `direction=asc`, `limit=500`, `after=<epoch>` |
+| `test_a_full_page_is_followed_by_the_page_after_its_last_order_and_no_timestamp` | a later page carries `after_order_id` alone, never with `after` |
+| `test_a_page_shorter_than_the_limit_is_the_last` | a short page ends the listing |
+| `test_a_history_filling_its_last_page_ends_on_the_empty_page_after_it` | a full last page is followed by one empty page, and nothing is lost |
+| `test_an_order_two_pages_both_carry_is_returned_as_listed` | a duplicate across pages is returned, and the cursor still advances |
+| `test_a_full_page_that_gives_no_new_cursor_is_refused_rather_than_read_again` | a cursor that does not advance cannot loop |
+| `test_a_full_page_whose_last_order_has_no_id_is_refused` | a full page with no cursor is not taken as the end |
+| `test_a_page_that_cannot_be_read_is_refused_not_taken_as_the_end` | a refused page is not a short history |
+| `test_a_page_that_is_not_a_list_of_orders_is_refused` | a malformed page is refused, not skipped |
+| `test_a_page_size_the_venue_does_not_serve_is_refused_before_any_request` | the page size stays within 1 to 500 |
+| `test_600_journaled_orders_are_compared_in_at_most_three_requests` | 600 orders cost two pages, not 600 reads |
+| `test_only_the_orders_the_history_leaves_out_are_asked_about_by_themselves` | an unlisted order costs one read, and an acknowledged one the venue lacks still blocks |
+| `test_an_order_repeated_unchanged_across_a_page_boundary_is_one_answer` | an unchanged duplicate costs nothing |
+| `test_an_order_repeated_with_different_content_is_asked_about_by_itself` | of two different rows for one order, neither is chosen |
+| `test_a_history_page_that_cannot_be_read_blocks_and_asks_about_no_order` | a refused page blocks, and costs no read per order |
 
 `test_the_journal_records_no_quantity_of_its_own` (P2.4I) is unchanged: the
 comparison reads `ORDER_CREATED` and `ORDER_FILLED`, and `FILL_APPLIED` still

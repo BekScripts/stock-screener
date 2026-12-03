@@ -17,7 +17,14 @@ book alone, so the journal is not a second ledger. So no record is added here.
 
 The comparison is the reviewed one, `order_breaks`, which
 `reconcile_external` uses too, run over every order the journal holds against
-the venue's answer for each. Three things are the runtime's own:
+the venue's answer for each. The answers come from one paginated listing of the
+orders submitted since the bootstrap epoch, not one request per order: the
+journal never forgets an order, and asking about each on every reconciliation
+grows without bound against an account's per-minute request limit. Only an order
+the listing does not answer for is asked about by itself. Venue orders the
+journal does not hold are not compared here, as they were not before; open
+ones are the operational reconciliation's own check. Three things are the
+runtime's own:
 
 - **Unsettled orders are pending, not breaks.** Fills are admitted a batch at a
   time, once every order of it is terminal at the venue, so the venue leads the
@@ -29,8 +36,8 @@ the venue's answer for each. Three things are the runtime's own:
   exist, is a break whether or not anything filled.
 - **A record that cannot be trusted is never "no orders".** A missing lineage
   marker, a chain or anchor that does not verify, a submission the intent log
-  recorded and the journal lacks, or a venue that cannot be asked about an
-  order each block by name.
+  recorded and the journal lacks, an order history page that cannot be read, or
+  a venue that cannot be asked about an order each block by name.
 
 Cash is not compared. The runtime has never compared it, and the reviewed
 comparison's tolerance is zero, so comparing it here would make every cent of
@@ -122,10 +129,14 @@ def compare_journal(*, store: Any, intent_log: Any, adapter: Any, epoch: str) ->
         store: The runtime's `ExecutionStore`, opened at the bound generation.
         intent_log: The runtime's `SubmissionIntentLog`. Every intent recorded
             from the bootstrap epoch on names an order the journal must hold.
-        adapter: The certified paper adapter, asked about each order by its
-            derived client id.
+        adapter: The certified paper adapter. Its order history since the
+            epoch is listed once, and only a journaled order the listing does
+            not answer for is asked about by its derived client id. The
+            requests one comparison makes are the listing's pages, one per 500
+            orders since the epoch, plus one per such order.
         epoch: The bootstrap epoch, ISO 8601. Intents before it belong to
-            something else, such as the P2.2E canary.
+            something else, such as the P2.2E canary, and the venue is listed
+            from it.
 
     Returns:
         The comparison. Never raises for a record or a venue answer it cannot
@@ -151,8 +162,17 @@ def compare_journal(*, store: Any, intent_log: Any, adapter: Any, epoch: str) ->
         )
         return JournalComparison(verdict="BREAKS_BLOCKING", blocking_reasons=tuple(reasons))
 
+    listed, why = _venue_listing(adapter, epoch)
+    if why:
+        reasons.append(why)
+        return JournalComparison(verdict="BREAKS_BLOCKING", blocking_reasons=tuple(reasons))
+    answers = _listed_answers(listed, statuses=statuses, client_order_id_limit=limit)
+
     snapshots: dict[str, Any] = {}
     for order_id in statuses:
+        if order_id in answers:
+            snapshots[order_id] = answers[order_id]
+            continue
         snapshot, why = _venue_answer(adapter, order_id)
         if why:
             reasons.append(why)
@@ -240,6 +260,53 @@ def _since(recorded_at: str, epoch: str) -> bool:
         return datetime.fromisoformat(recorded_at) >= datetime.fromisoformat(epoch)
     except (TypeError, ValueError):
         return True
+
+
+def _venue_listing(adapter: Any, epoch: str) -> tuple[tuple[Any, ...], str]:
+    """Every order the venue lists as submitted since the epoch, or why not.
+
+    One listing, paginated, in place of one request per journaled order. A
+    page that cannot be read blocks, as a refused single read does, and is never
+    followed by asking about each order instead: that is the request count the
+    listing exists to avoid.
+    """
+    from stock_screener.execution import ExecutionError
+
+    try:
+        return tuple(adapter.orders_submitted_after(epoch)), ""
+    except ExecutionError as exc:
+        return (), (
+            f"the venue's order history since the bootstrap epoch could not be read "
+            f"[{exc.code}]. Not knowing what the venue holds is not agreement with it"
+        )
+
+
+def _listed_answers(
+    listed: Iterable[Any], *, statuses: dict[str, Any], client_order_id_limit: int
+) -> dict[str, Any]:
+    """The listing's one answer for each journaled order it gives one for.
+
+    An order the listing does not carry is asked about directly, since a missing
+    row is not the venue saying it has no such order. So is an order the
+    listing carries twice with different content: the pages were read at
+    different moments, and neither row is chosen over the other. A row the
+    listing repeats unchanged is one answer.
+    """
+    from stock_screener.execution.external import client_order_id_for
+
+    by_client_id = {
+        client_order_id_for(order_id, limit=client_order_id_limit): order_id
+        for order_id in statuses
+    }
+    rows: dict[str, list[Any]] = {}
+    for snapshot in listed:
+        order_id = by_client_id.get(snapshot.client_order_id.strip())
+        if order_id is None:
+            continue
+        seen = rows.setdefault(order_id, [])
+        if snapshot not in seen:
+            seen.append(snapshot)
+    return {order_id: seen[0] for order_id, seen in rows.items() if len(seen) == 1}
 
 
 def _venue_answer(adapter: Any, order_id: str) -> tuple[Any, str]:

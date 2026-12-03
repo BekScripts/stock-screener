@@ -142,6 +142,11 @@ class CycleVenue:
     extra: dict[str, Decimal] = field(default_factory=dict)
     #: Whether the venue refuses to answer about a single order (P1-T5).
     refuse_order_reads: bool = False
+    #: Whether the venue refuses to list its order history (P1-T5).
+    refuse_history: bool = False
+    #: Symbols whose orders the history listing leaves out, though a single
+    #: read still finds them (P1-T5).
+    history_omits: set[str] = field(default_factory=set)
     #: Cash the venue states beyond what its executions explain (P1-T5).
     cash_offset: Decimal = Decimal(0)
 
@@ -207,7 +212,9 @@ class CycleVenue:
         path = request.url.path
         method = request.method
         body = json.loads(request.content) if request.content else {}
-        self.calls.append({"method": method, "path": path, "json": body})
+        self.calls.append(
+            {"method": method, "path": path, "json": body, "params": dict(request.url.params)}
+        )
         if method == "POST" and path == "/v2/orders":
             return httpx.Response(200, json=self._accept(body))
         if path == "/v2/account":
@@ -249,13 +256,29 @@ class CycleVenue:
                     return httpx.Response(200, json=row)
             return httpx.Response(404, json={"message": "order not found"})
         if path == "/v2/orders":
-            status = request.url.params.get("status", "all")
+            if request.url.params.get("status", "all") != "open":
+                return self._history(request.url.params)
             working = {"accepted", "new", "partially_filled"}
             return httpx.Response(
-                200,
-                json=[row for row in self.orders if status != "open" or row["status"] in working],
+                200, json=[row for row in self.orders if row["status"] in working]
             )
         return httpx.Response(200, json={})
+
+    def _history(self, params: httpx.QueryParams) -> httpx.Response:
+        """List the order history oldest first, one page at a time, as Alpaca does.
+
+        Every order here was submitted after the epoch, so `after` filters
+        nothing. `after_order_id` resumes after the named order, and is refused
+        alongside a timestamp, as Alpaca refuses it.
+        """
+        if self.refuse_history:
+            return httpx.Response(403, json={"message": "forbidden"})
+        cursor = params.get("after_order_id")
+        if cursor is not None and ("after" in params or "until" in params):
+            return httpx.Response(422, json={"message": "after_order_id excludes after/until"})
+        rows = [row for row in self.orders if row["symbol"] not in self.history_omits]
+        start = 0 if cursor is None else [row["id"] for row in rows].index(cursor) + 1
+        return httpx.Response(200, json=rows[start : start + int(params.get("limit", "50"))])
 
     def _accept(self, body: dict[str, Any]) -> dict[str, Any]:
         """Accept one order and execute it as the fill script says."""
@@ -1376,7 +1399,10 @@ def test_a_missing_or_tampered_order_record_blocks(
 def test_a_venue_that_cannot_be_asked_about_an_order_blocks(
     paper_cycle_runtime: Any, session: Session, no_network: None
 ) -> None:
+    # The history lists none of the three, so each is asked about by itself,
+    # and the venue refuses every one of those reads.
     venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.history_omits = {"AAA", "BBB", "CCC"}
     venue.refuse_order_reads = True
 
     result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
@@ -1387,6 +1413,72 @@ def test_a_venue_that_cannot_be_asked_about_an_order_blocks(
         "could not be asked about order" in reason for reason in result["journal_blocking_reasons"]
     )
     assert result["may_execute"] is False
+
+
+def _comparison_reads(venue: CycleVenue) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The order history pages and the single-order reads the venue answered."""
+    pages = [
+        call
+        for call in venue.calls
+        if call["path"] == "/v2/orders"
+        and call["method"] == "GET"
+        and call["params"].get("status") == "all"
+    ]
+    singles = [call for call in venue.calls if call["path"] == "/v2/orders:by_client_order_id"]
+    return pages, singles
+
+
+def test_a_reconciliation_lists_the_history_once_and_asks_about_no_listed_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session, before=venue.calls.clear)
+
+    pages, singles = _comparison_reads(venue)
+    assert result["journal_comparison"] == "RECONCILED"
+    assert [page["params"] for page in pages] == [
+        {
+            "status": "all",
+            "direction": "asc",
+            "limit": "500",
+            "after": paper_cycle_runtime.binding.bootstrap_epoch,
+        }
+    ]
+    assert singles == []
+
+
+def test_an_order_the_history_does_not_list_is_asked_about_by_itself(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.history_omits = {"CCC"}
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session, before=venue.calls.clear)
+
+    _pages, singles = _comparison_reads(venue)
+    assert result["journal_comparison"] == "RECONCILED", result["journal_blocking_reasons"]
+    assert [call["params"] for call in singles] == [
+        {"client_order_id": _client_id(order_id_for(paper_cycle_runtime, "CCC"))}
+    ]
+
+
+def test_an_order_history_that_cannot_be_read_blocks_without_asking_order_by_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.refuse_history = True
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session, before=venue.calls.clear)
+
+    _pages, singles = _comparison_reads(venue)
+    assert result["journal_comparison"] == "BREAKS_BLOCKING"
+    assert any(
+        "order history since the bootstrap epoch could not be read" in reason
+        for reason in result["journal_blocking_reasons"]
+    ), result["journal_blocking_reasons"]
+    assert result["may_execute"] is False
+    assert singles == []
 
 
 def test_a_submission_since_the_epoch_the_journal_lacks_blocks(

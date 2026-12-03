@@ -55,15 +55,16 @@ binds, declares no field unrepresentable, so a runtime installed by P1-T4 is
 pinned on every limit. Only a V2 or V3 binding issued with the earlier approval
 carries this gap.
 
-**The journal comparison reads every journaled order from the venue on every
-reconciliation (P1-T5).** One `read_order` request per order the runtime has
-ever sent, each time any run reconciles. The venue's `status=all` listing is
-not used instead: the adapter reads one page of it (50 rows on the real
-account, as `execution/external/alpaca.py` records), so orders past the first
-page would read as unknown. The cost grows with every order the
-runtime sends and is never bounded. A paginated listing, or
-comparing a terminal order only until it has once agreed, would bound it; both
-are changes to what is compared, and neither is made here.
+**The journal comparison lists the whole order history since the epoch on every
+reconciliation (P1-T5).** For `n` orders submitted since the bootstrap epoch,
+`n // 500 + 1` listing pages, plus one `read_order` for each journaled order the
+listing does not answer for. `tests/integration/test_p1_t5_order_history.py` pins 600
+journaled orders at no more than three requests. The listing still grows by one
+page per 500 orders the account sends, because every terminal order is listed
+again each time. Listing only orders that can still change would need a durable
+record of what was last found to agree, and is not built. Nothing paces these
+requests against the account's rate limit either; that is P1-T13's, for every
+venue request the runtime makes.
 
 **An order that ended part-filled warns on every reconciliation after it
 (P1-T5).** The reviewed comparison reports a terminal order with quantity

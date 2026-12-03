@@ -684,8 +684,31 @@ The derived ledger gives, per order, the quantity sent and
 the book alone.
 
 **What is compared** (`paper_runtime/journal_comparison.py`). Every order the
-journal holds is read back from the venue with `read_order`, by its derived
-client order id. The two are compared by `order_breaks`
+journal holds is matched, by its derived client order id, against the venue's
+order history since the bootstrap epoch. The adapter lists that history once
+per reconciliation with `orders_submitted_after`:
+
+| Page | Query on `GET /v2/orders` |
+| --- | --- |
+| first | `status=all`, `direction=asc`, `limit=500`, `after=<bootstrap epoch>` |
+| each next | the same, with `after_order_id=<last order of the page before>` in place of `after` |
+
+A page shorter than 500 is the last. Alpaca refuses `after_order_id` combined
+with `after` or `until`, so a later page carries the cursor alone. A full page
+whose last order gives no new cursor is refused rather than read again.
+
+Only a journaled order the listing gives no single answer for is asked about by
+itself, with `read_order`. That covers an order the listing does not carry, since
+a missing row is not the venue saying it has no such order. It also covers an
+order two pages carry with different content, since the pages are read at
+different moments and neither row is chosen. An order repeated unchanged is one
+answer. So for `n` orders submitted since the epoch, one reconciliation's
+comparison reads `n // 500 + 1` pages, plus one request per such order, where
+it made one per journaled order. A failed read is retried as every read
+is. Venue orders the journal does not hold are not compared here; open ones
+are already counted as `unexpected_remote_orders`.
+
+The two are compared by `order_breaks`
 (`execution/external/reconciliation.py`), the order comparison
 `reconcile_external` also uses. It is the reviewed rule, made public as
 `position_breaks` was, and `reconcile_external` decides exactly what it did.
@@ -710,6 +733,7 @@ The runtime adds three things:
   | a record does not parse or its chain does not verify | the journal is refused, not read without it |
   | the head anchor is not `CONSISTENT` or `RECOVERY_REQUIRED` | its completeness is unestablished |
   | an intent recorded since the bootstrap epoch names an order the journal lacks | every order is journaled before its intent is written, so the journal is missing orders |
+  | a page of the order history cannot be read, is not a list of orders, or gives no new cursor | the pages before it are not the whole history; no order is then asked about by itself |
   | the venue cannot be asked about an order | not knowing is not agreement |
 
   Intents recorded before the epoch, such as the P2.2E canary's, are not the
