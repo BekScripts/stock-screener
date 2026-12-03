@@ -28,14 +28,15 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T2](phase-1/P1-T2-required-inputs-gate.md) | Make the required-inputs gate check decision runs | agent | — | merged (#33) |
 | [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | merged (#39) |
 | [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds (revised 2026-12-02: V1 → V4 by `revise_deployment`) | agent | P1-T3 | merged (#42) |
-| [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | ready |
+| [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | changes requested (#47) |
 | [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the operator's Mac | agent | P1-T2 | ready |
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
 | [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | merged (#35) |
 | [P1-T9](phase-1/P1-T9-run-due-refusals.md) | `run-due` reports a strategy refusal as a blocked run, with its cause | agent | P1-T2 | merged (#38) |
 | [P1-T10](phase-1/P1-T10-admit-every-fill-in-order.md) | **Admit every fill, in time order, including late ones** (priority) | agent | P1-T8 | merged (#37) |
-| [P1-T11](phase-1/P1-T11-draft-the-deployment-grant.md) | Draft the strategy grant for a staged universe | agent | P1-T3 | approved (#44) |
-| [P1-T12](phase-1/P1-T12-pin-the-risk-policy.md) | Pin the risk policy at composition | agent | P1-T4 | ready |
+| [P1-T11](phase-1/P1-T11-draft-the-deployment-grant.md) | Draft the strategy grant for a staged universe | agent | P1-T3 | merged (#44) |
+| [P1-T12](phase-1/P1-T12-pin-the-risk-policy.md) | Pin the risk policy at composition | agent | P1-T4 | merged (#46) |
+| [P1-T13](phase-1/P1-T13-pace-venue-requests.md) | Pace venue requests under the account rate limit | agent | P1-T5 | ready after #47 |
 
 ### Follow-ups found in review
 
@@ -50,6 +51,8 @@ Each becomes a task when it is scheduled.
 | F-4 | #38 (P1-T9) | A `RuntimeBindingError` from the planner (e.g. `FILLS_AWAITING_SETTLEMENT`) still escapes the coordinator without a `BLOCKED` record in the run journal. |
 | F-5 | #39 (P1-T3) | A reviewed artefact that is not valid JSON raises `JSONDecodeError` with a traceback instead of `DEPLOYMENT_STAGING_REFUSED`. |
 | F-6 | #38, #39 | Intermediate commits that do not pass `make check` on their own. Ask implementing agents to keep every commit green. |
+| F-7 | #46 (P1-T12) | `paper-ops runtime-status` and the install's post-install summary call `operator_input_status` without the binding, so a policy refused at its pin still shows `COMPLETE`. Pass the binding. Fix before arming (P3-T1). |
+| F-8 | #46 (P1-T12) | The submission authority records `fingerprint_of(policy.body())`, which leaves out the loss controls. |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
