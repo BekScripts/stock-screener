@@ -106,6 +106,14 @@ and show the failure; do not fix unrelated code in the same PR.
 - PR title: `<type>(<scope>): <summary> [<task ID>]`.
 - PR body: exactly the report template below.
 - Push with a plain `git push`. Never force-push. Never merge.
+- Every commit passes `make check` on its own, not only the head. The owner's
+  history is bisected, and a commit that cannot type-check alone breaks that.
+- Never stop, kill or signal a process you did not start. To stop your own
+  run, use its process id, not a pattern such as `pkill -f`: a pattern matches
+  the owner's processes too.
+- A CLI test that matches text in a usage error strips terminal styling first.
+  Typer styles errors when it detects CI, so a substring check that passes
+  locally fails on GitHub.
 
 ### Report template (the PR body)
 

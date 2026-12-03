@@ -46,6 +46,12 @@ approve.
    uv run stock-screener paper-ops deployment-grant --staging ~/alphatrader-staging/2026-12 --approved-by "Aziz" --confirm
    ```
 
+   **Before `--confirm`, compare the `manifest :` line the first command prints
+   with the manifest digest in the orchestrator's review.** The grant records
+   which manifest it was drafted from, but nothing compares that to the one
+   that was reviewed. If they differ, the staging directory changed after
+   review: stop and stage again.
+
 6. Send the orchestrator the updated `REVIEW.md` and `MANIFEST.json`.
 
 **Done when** you have said "approved" for that staging directory and its grant
