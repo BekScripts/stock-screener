@@ -27,6 +27,32 @@ chain, which deployment artefacts exist, and a digest of every file.
 The residual risk is that nobody runs it. That is a procedural gap, not a
 software one, and naming it here is the mitigation.
 
+**`deployment-install` never replaces a different risk policy, and supersedes
+only V1 or V4 (P1-T4).** No binding version pins the risk policy at
+composition: `OPERATOR_INPUT_FILES` gives it no binding field, and
+`compose_operations` reads it unpinned. So the install refuses before any write
+in three cases:
+
+- a V1 root that holds any `risk_policy.json`;
+- a V4 root that holds one which is not byte-identical to the staged policy;
+- a V2 or V3 predecessor, whose pins its write order was not argued for.
+
+Changing the paper risk policy on an installed runtime is therefore not
+something this command does. A held file is the owner's to decide about.
+
+**On a V1 runtime, the staged account identity is tied to the books through a
+digest equality (P1-T4).** A V1 binding records only `account_binding_fingerprint`,
+which also digests capabilities and cannot be reproduced from an identity. The
+install requires the venue binding digest the staging read the account through
+(`MANIFEST.json` `evidence.venue_binding_fingerprint`) to equal it. Both
+`bootstrap-runtime` and `deployment-plan` read through
+`AlpacaPaperPreflightRun.from_settings` at its default whole-share capabilities,
+and P2.3.1H2 recorded that the real runtime's digest was computed at that
+default. So the two should agree, but that has not been run against the real
+runtime here. A bootstrap made under other capabilities is refused, not
+reinterpreted. The manifest itself is unsigned: it binds the files, and the
+owner's review binds the manifest.
+
 **`max_positions: NO CAP` is unrepresentable (P2.3.1F).** The owner approved it
 and `PORTFOLIO_RISK_ENGINE_V1_2` has no expression for it: the field is a plain
 `int` validated `>= 1`, while every other cap in the same dataclass uses `None`

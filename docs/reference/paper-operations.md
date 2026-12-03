@@ -331,6 +331,78 @@ It approves nothing. A grant names one exact universe, so a staged universe
 that differs from the reviewed one is reported as **not covered**, and a new
 grant is the owner's to issue.
 
+### Installing a reviewed deployment (P1-T4)
+
+```bash
+stock-screener paper-ops deployment-install --from <staging-dir>            # plan only
+stock-screener paper-ops deployment-install --from <staging-dir> --confirm  # install
+```
+
+This installs a staging directory `deployment-plan` wrote into the operations
+root, and moves the runtime binding from V1 to V4 in one step. The contract is
+`PAPER_DEPLOYMENT_INSTALL_V1` (`paper_runtime/deployment_install.py`). It reads
+no network and never arms.
+
+**Without `--confirm`** it verifies everything below and prints every file it
+would write, in order, and the binding transition. Nothing on disk changes.
+
+**What it verifies, before any write.**
+
+- Every file `MANIFEST.json` lists exists at the path its reader reads, and
+  matches its SHA-256.
+- Each artefact passes its own `read_*` function at the manifest's fingerprint.
+  The risk policy must be exactly what the approved `paper_risk_policy_v2()`
+  in this build authors.
+- The artefacts agree with each other: the universe came from the staged
+  instrument mapping, the capability was proven for that mapping and universe,
+  and the symbol mapping is that mapping's routable records.
+- The staged grant authorises the strategy it names over the staged universe,
+  through the same `require_authorization` check `revise_deployment` makes. The
+  reviewed grant never covers a re-staged universe; P1-T11 drafts the grant.
+- The manifest was staged against this runtime's active binding.
+- The account identity is the bound account's. A V4 binding names its identity
+  directly. A V1 binding records only the capability-bearing account digest, so
+  the venue binding the staging read the account through
+  (`evidence.venue_binding_fingerprint`) must be that digest.
+- The runtime is safe to change: not armed, no run holding the lease, no
+  decision short of terminal, no unresolved submission intent, and no order in
+  the execution journal that has not settled. A store that cannot be read
+  refuses.
+
+**What `--confirm` does.**
+
+1. It writes the five artefacts a V4 binding pins: symbol mapping, deployment
+   universe, deployment capability, strategy authorisation and account
+   identity. Each is checked byte for byte against the staged file.
+2. It makes one `revise_deployment` call, straight to V4. The account binding
+   digest is the predecessor's recorded value, passed unchanged. The strategy
+   moves to the version the grant names (`ALPHATRADER_COMPOUNDER_MONTHLY_V2`).
+   The runtime's decision store and execution state are passed in, so in-flight
+   authority refuses. No V2 or V3 binding is written, and `rebind_runtime` is
+   not used.
+3. It writes the risk policy last.
+
+Then it reads the runtime back, checking the binding, the chain and its anchor,
+and operator input status. It prints what the root holds in the same lines as
+`scripts/verify_operator_runtime.py`, followed by the active binding.
+
+**Why this order.** A V1 binding pins neither the risk policy nor the symbol
+mapping, and no binding version pins the risk policy at composition. If step 1
+fails, the runtime is V1 with no risk policy. If step 2 fails, it is V4 with no
+risk policy. Composition refuses both with `RUNTIME_RISK_POLICY_NOT_AUTHORED`,
+and the refusal names which state the runtime is in. Running the same command
+again finishes from there.
+
+Under a V1 predecessor this argument holds only while the root has no
+`risk_policy.json`. So a V1 root that holds one is refused before any write
+(`DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT`), even if it is byte-identical to the
+staged policy, and the file is left alone for the owner to decide about. A V4
+root's policy is left in place when it is identical to the staged one, and
+refused otherwise. A V2 or V3 predecessor is refused.
+
+**Running it again** after success prints `ALREADY INSTALLED` and changes
+nothing.
+
 ## The deployed runtime (P2.3.1B/C)
 
 `PAPER_OPERATIONS_RUNTIME_BINDING_V1` in `src/stock_screener/paper_runtime/` is

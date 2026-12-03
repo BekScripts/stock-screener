@@ -258,6 +258,36 @@ the operations root:
 | `DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH` | a reviewed risk policy or grant that does not digest to what it records or to what the code expects |
 | `DEPLOYMENT_VENUE_UNREADABLE` | the venue's instrument list could not be read, or lists a symbol twice |
 
+### Paper deployment install
+
+Added with P1-T4 on 2026-12-02. Detail:
+[paper operations](../paper-operations.md#installing-a-reviewed-deployment-p1-t4).
+
+`PAPER_DEPLOYMENT_INSTALL_V1` (`paper_runtime/deployment_install.py`,
+`paper-ops deployment-install --from <staging-dir> [--confirm]`) consumes a
+`PAPER_DEPLOYMENT_STAGING_V1` directory. It adds no binding version.
+
+| Step | Writes |
+| --- | --- |
+| plan (no `--confirm`) | nothing |
+| 1 | `runtime/symbol_mapping.json`, `deployment_universe.json`, `deployment_capability.json`, `strategy_authorization.json`, `account_identity.json`, each byte-identical to the staged file |
+| 2 | one `revise_deployment` record: `PAPER_OPERATIONS_RUNTIME_BINDING_V4`, `predecessor_fingerprint` the active binding, `account_binding_fingerprint` the predecessor's unchanged |
+| 3 | `runtime/risk_policy.json`, the approved `paper_risk_policy_v2()` body |
+
+It supersedes a V1 or V4 binding only. A re-run after success writes nothing.
+A re-run after an interrupted install resumes. If step 2 completed, only
+step 3 remains.
+
+| Refusal code | Meaning |
+| --- | --- |
+| `DEPLOYMENT_INSTALL_REFUSED` | no staging directory, one inside the root, no readable `PAPER_DEPLOYMENT_STAGING_V1` manifest, or a V2/V3 predecessor |
+| `DEPLOYMENT_STAGED_ARTEFACT_MISMATCH` | a file that does not match the manifest or fails its reader; artefacts that disagree; a risk policy that is not the approved one; an identity that is not the bound account's |
+| `DEPLOYMENT_GRANT_DOES_NOT_COVER_UNIVERSE` | the staged grant does not authorise the staged strategy over the staged universe |
+| `DEPLOYMENT_TARGET_MISMATCH` | the manifest was staged against another binding |
+| `DEPLOYMENT_RUNTIME_NOT_QUIESCENT` | armed, a run holds the lease, a decision is not terminal, a submission is unresolved, an order is unsettled, or one of those stores cannot be read |
+| `DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT` | a V1 root holds any risk policy, or a V4 root holds one that is not the staged policy |
+| `DEPLOYMENT_INSTALL_INTERRUPTED` | a step failed after the first write; the message names the step, the binding left active, and the code composition refuses it with |
+
 ## Database migrations
 
 Head is **`0030`**. One revision per schema change; the chain is linear.
