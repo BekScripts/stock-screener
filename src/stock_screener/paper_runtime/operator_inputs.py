@@ -135,26 +135,38 @@ OPERATOR_INPUT_FILES: dict[str, tuple[str, str]] = {
 }
 
 
+#: The binding field that pins the risk policy. Kept out of
+#: `OPERATOR_INPUT_FILES` on purpose: a field there means "this file digests to
+#: the bound value", which the staging manifest and the install rely on, and the
+#: risk policy's bound value is the digest of the owner's approval rather than
+#: of the file (see `deployment.bound_risk_policy_fingerprint`).
+_RISK_POLICY_BINDING_FIELD = "risk_policy_fingerprint"
+
+
 @dataclass(frozen=True)
 class OperatorInputStatus:
-    """Which operator inputs are present, and what is missing.
+    """Which operator inputs are present, and what is missing or refused.
 
     Attributes:
         risk_policy_present: Whether an authored risk policy exists.
         symbol_mapping_present: Whether an authored symbol mapping exists.
         missing: The artefacts an operator still has to author.
         detail: Why, for a reader.
+        refused: Artefacts that are present but that their reader refuses at
+            the fingerprint the binding names. Reported only when a binding was
+            given; composition refuses each of them.
     """
 
     risk_policy_present: bool
     symbol_mapping_present: bool
     missing: tuple[str, ...]
     detail: tuple[str, ...] = ()
+    refused: tuple[str, ...] = ()
 
     @property
     def complete(self) -> bool:
         """Whether operations have everything they need to size an order."""
-        return not self.missing
+        return not self.missing and not self.refused
 
     def as_json(self) -> dict[str, Any]:
         """Return the status as a JSON-safe mapping."""
@@ -163,6 +175,7 @@ class OperatorInputStatus:
             "risk_policy_present": self.risk_policy_present,
             "symbol_mapping_present": self.symbol_mapping_present,
             "missing": list(self.missing),
+            "refused": list(self.refused),
             "complete": self.complete,
             "detail": list(self.detail),
         }
@@ -175,7 +188,9 @@ def _directory(root: Path) -> Path:
     return root / RUNTIME_DIRECTORY
 
 
-def operator_input_status(root: Path, *, binding_version: str = "") -> OperatorInputStatus:
+def operator_input_status(
+    root: Path, *, binding_version: str = "", binding: Any = None
+) -> OperatorInputStatus:
     """Report which operator inputs exist, without reading a network.
 
     Args:
@@ -184,6 +199,11 @@ def operator_input_status(root: Path, *, binding_version: str = "") -> OperatorI
             required. Empty asks only for the two artefacts every contract
             needs, so a caller with no binding in hand is never told that a V1
             root is missing a V3 artefact.
+        binding: The active binding, to check pins as well as presence. Each
+            present artefact the binding pins is read by its own reader at that
+            pin, the risk policy and the symbol mapping alike, and one the
+            reader refuses is listed in `refused` with the reader's reason.
+            Without a binding only presence is reported, as before.
 
     Returns:
         The status.
@@ -226,12 +246,58 @@ def operator_input_status(root: Path, *, binding_version: str = "") -> OperatorI
             "the bound strategy deploys only across a frozen universe whose "
             "capability was proven offline, and neither is rebuilt at run time"
         )
+    refused = _refused_at_pin(root, binding) if binding is not None else ()
     return OperatorInputStatus(
         risk_policy_present=policy,
         symbol_mapping_present=mapping,
         missing=tuple(name for name in missing if name in required),
-        detail=tuple(detail),
+        detail=(*detail, *(f"{name}: {reason}" for name, reason in refused)),
+        refused=tuple(name for name, _ in refused),
     )
+
+
+def _refused_at_pin(root: Path, binding: Any) -> tuple[tuple[str, str], ...]:
+    """Each present artefact the binding pins that its reader refuses at the pin.
+
+    Args:
+        root: The operations root.
+        binding: The active binding. A field it does not name, or names empty,
+            pins nothing, exactly as composition reads it.
+
+    Returns:
+        `(artefact, reason)` pairs, in `OPERATOR_INPUT_FILES` order.
+    """
+    from .deployment import bound_risk_policy_fingerprint
+
+    readers: dict[str, Any] = {
+        "RISK_POLICY": read_risk_policy,
+        "SYMBOL_MAPPING": read_symbol_mapping,
+        "DEPLOYMENT_UNIVERSE": read_deployment_universe,
+        "DEPLOYMENT_CAPABILITY": read_deployment_capability,
+        "STRATEGY_AUTHORIZATION": read_strategy_authorization,
+        "ACCOUNT_IDENTITY": read_account_identity,
+    }
+    fields = {name: field for name, (_, field) in OPERATOR_INPUT_FILES.items()}
+    fields["RISK_POLICY"] = _RISK_POLICY_BINDING_FIELD
+    refused: list[tuple[str, str]] = []
+    for name, (filename, _) in OPERATOR_INPUT_FILES.items():
+        if not str(getattr(binding, fields[name], "") or ""):
+            continue
+        if not (_directory(root) / filename).exists():
+            continue
+        try:
+            # The risk policy's pin is derived, as composition derives it: the
+            # binding names the owner's approval, and the file holds its engine
+            # form. Every other field is the file's own digest.
+            pin = (
+                bound_risk_policy_fingerprint(binding, root=root)
+                if name == "RISK_POLICY"
+                else str(getattr(binding, fields[name]))
+            )
+            readers[name](root, expected_fingerprint=pin)
+        except RuntimeBindingError as exc:
+            refused.append((name, str(exc)))
+    return tuple(refused)
 
 
 def _read_body(path: Path, *, code: str, what: str) -> dict[str, Any]:
@@ -258,11 +324,20 @@ def _read_body(path: Path, *, code: str, what: str) -> dict[str, Any]:
     return body
 
 
-def read_risk_policy(root: Path) -> Any:
+def read_risk_policy(root: Path, *, expected_fingerprint: str = "") -> Any:
     """Read the authored risk policy for this runtime.
 
     Args:
         root: The operations root.
+        expected_fingerprint: The engine digest, `RiskPolicy.fingerprint()`,
+            of the approved policy the active binding names, as
+            `bound_risk_policy_fingerprint` derives it. The policy is refused
+            unless it digests to exactly that. It is the one digest that covers
+            every limit the engine applies, the loss controls included. It is
+            not the value the binding records: a binding records the digest of
+            the owner's approval, which this file does not contain. Empty skips
+            the check, which is how a V1 binding, naming no policy, reads every
+            artefact.
 
     Returns:
         The `RiskPolicy`, exactly as authored. No limit is relaxed, defaulted or
@@ -270,8 +345,10 @@ def read_risk_policy(root: Path) -> Any:
 
     Raises:
         RuntimeBindingError: `RUNTIME_RISK_POLICY_NOT_AUTHORED` when the
-            artefact is absent, or `RUNTIME_OPERATOR_INPUT_UNREADABLE` when it
-            cannot be parsed or omits a required limit.
+            artefact is absent, `RUNTIME_OPERATOR_INPUT_UNREADABLE` when it
+            cannot be parsed or omits a required limit, or
+            `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH` when it does not
+            digest to the expected value.
     """
     from stock_screener.portfolio_risk import RiskPolicy
     from stock_screener.portfolio_risk.policy import ConstructionMode
@@ -314,7 +391,7 @@ def read_risk_policy(root: Path) -> Any:
             "not an absent limit: it would be filled by a default nobody approved",
         )
     try:
-        return RiskPolicy(
+        policy = RiskPolicy(
             policy_id=str(body["policy_id"]),
             policy_version=str(body["policy_version"]),
             long_only=bool(body.get("long_only", True)),
@@ -349,6 +426,17 @@ def read_risk_policy(root: Path) -> Any:
             f"the authored risk policy at {path} is not a valid policy: "
             f"{type(exc).__name__}: {exc}",
         ) from exc
+    got = policy.fingerprint()
+    if expected_fingerprint and got != expected_fingerprint:
+        raise RuntimeBindingError(
+            Code.RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH,
+            f"the authored risk policy at {path} digests to {got[:16]}… and the "
+            f"approved policy the active runtime binding names digests to "
+            f"{expected_fingerprint[:16]}…. It is not accepted and nothing is "
+            "substituted: the risk policy is the only sizing authority, and one "
+            "edited after it was bound would size every order",
+        )
+    return policy
 
 
 def symbol_mapping_fingerprint(mapping: Any) -> str:

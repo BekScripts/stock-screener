@@ -46,6 +46,7 @@ from stock_screener.paper_runtime import (
     RuntimeBindingError,
     RuntimeBindingHistory,
     active_binding,
+    authored_risk_policy_body,
     deployment_capability,
     fractionable_universe,
     mapping_from_evidence,
@@ -268,38 +269,17 @@ def grant_for(
 
 
 def author_policy(root: Path, **overrides: Any) -> None:
-    """Author the risk policy an operator owes.
+    """Author the risk policy an operator owes: the approved one these runtimes bind.
 
-    Deliberately wide so the risk engine does not constrain what these tests are
-    about, and `production_authorized` stays False. `max_positions: None` is the
-    V1.3 no-cap the owner approved.
+    Serialised through the production writer from `paper_risk_policy_v2()`, the
+    policy every runtime revised here names. This was a deliberately wide policy
+    under the same name until P1-T12 pinned the risk policy at composition: a
+    binding that names the approved policy now refuses any other, and every
+    assertion in this module holds under the approved limits. `overrides` is for
+    a V1 runtime, whose binding pins no policy.
     """
-    policy: dict[str, Any] = {
-        "policy_id": "ALPHATRADER_PAPER",
-        "policy_version": "V2",
-        "max_gross_exposure": 1.0,
-        "max_net_exposure": 1.0,
-        "max_position_weight": 1.0,
-        "max_positions": None,
-        "min_cash_weight": 0.0,
-        # The remaining owner-approved fields the runtime requires. `None` is
-        # "no limit" here deliberately: these chain tests are about routing and
-        # authority, not about risk constraining them, and the runtime refuses a
-        # policy that simply omits a field.
-        "construction_mode": "PRESERVE_ABSOLUTE_WEIGHTS",
-        "max_trade_notional_weight": None,
-        "min_position_weight": None,
-        "max_portfolio_volatility": None,
-        "max_position_adv_fraction": None,
-        "max_trade_adv_fraction": None,
-        "drawdown_bands": [[-0.20, 0.0, "drawdown>=20%"]],
-        "max_risk_metric_age_seconds": 345600.0,
-        "correlation_threshold": None,
-        "max_correlated_pair_exposure": None,
-        "production_authorized": False,
-    }
-    policy.update(overrides)
-    write_risk_policy(root, policy)
+    body = authored_risk_policy_body(paper_risk_policy_v2().engine_policy())
+    write_risk_policy(root, {**body, **overrides})
 
 
 def author_mapping(root: Path, symbols: dict[int, str] | None = None) -> None:

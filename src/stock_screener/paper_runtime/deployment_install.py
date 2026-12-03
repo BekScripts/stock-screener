@@ -10,9 +10,10 @@ staging directory the owner reviews; `plan_install` and `install_deployment`
   universe, the manifest against this runtime's binding — and checks the
   runtime is safe to change. It writes nothing.
 - **One transition.** `install_deployment` writes the five artefacts a V4
-  binding pins, makes one `revise_deployment` call that supersedes the active
-  binding directly with a V4, and writes the risk policy last. No V2 or V3
-  binding is written on the way; `rebind_runtime` is not used.
+  binding pins by their own digest, makes one `revise_deployment` call that
+  supersedes the active binding directly with a V4, and writes the risk policy
+  last. No V2 or V3 binding is written on the way; `rebind_runtime` is not
+  used.
 - **Never a mix composition accepts.** A V1 binding pins neither the risk policy
   nor the symbol mapping, so the risk policy is written only after the binding
   pins everything else, and a V1 root that already holds a risk policy is
@@ -51,9 +52,9 @@ __all__ = [
 #: The install contract.
 DEPLOYMENT_INSTALL_VERSION = "PAPER_DEPLOYMENT_INSTALL_V1"
 
-#: The artefacts a V4 binding pins, in the order they are written. Written
-#: before the binding transition, because `revise_deployment` pins the symbol
-#: mapping by reading it from disk.
+#: The artefacts a V4 binding pins by their own digest, in the order they are
+#: written. Written before the binding transition, because `revise_deployment`
+#: pins the symbol mapping by reading it from disk.
 PINNED_ARTEFACTS: tuple[str, ...] = (
     "SYMBOL_MAPPING",
     "DEPLOYMENT_UNIVERSE",
@@ -62,8 +63,10 @@ PINNED_ARTEFACTS: tuple[str, ...] = (
     "ACCOUNT_IDENTITY",
 )
 
-#: Every artefact in write order: the pinned five, then the risk policy, which
-#: nothing pins at composition and so is written only once the binding is V4.
+#: Every artefact in write order: the pinned five, then the risk policy, written
+#: only once the binding is V4. A V1 binding pins nothing, so a policy written
+#: earlier would compose with it; a V4 binding pins the policy at composition
+#: (P1-T12), to the engine form of the approved policy it names.
 INSTALL_ORDER: tuple[str, ...] = (*PINNED_ARTEFACTS, "RISK_POLICY")
 
 #: The manifest entry for the full instrument mapping the universe came from.
@@ -430,9 +433,10 @@ def _load_artefacts(staging: Path, listed: dict[str, dict[str, Any]]) -> dict[st
     except (RuntimeBindingError, ExecutionError) as exc:
         raise _mismatch(f"a staged artefact fails its reader: {exc}") from exc
 
-    # The risk policy is the one artefact no binding field pins at composition,
-    # so it is held to the approved policy in this build: the staged file must
-    # be exactly what that policy authors, and the manifest must name it.
+    # The risk policy is held to the approved policy in this build: the staged
+    # file must be exactly what that policy authors, and the manifest must name
+    # it. Composition pins the runtime to the same policy once the binding names
+    # it (P1-T12); this is where the staged file is shown to be that policy.
     policy = paper_risk_policy_v2()
     body = authored_risk_policy_body(policy.engine_policy())
     staged_policy = json.loads((staging / str(listed["RISK_POLICY"]["path"])).read_text("utf-8"))
@@ -790,9 +794,12 @@ def _require_risk_policy_replaceable(plan: DeploymentInstallPlan) -> None:
     A V1 binding pins neither the risk policy nor the symbol mapping, so a V1
     root holding any risk policy — even one byte-identical to the staged policy
     — would compose with the old binding and the new mapping the moment the
-    pinned artefacts were written. A V4 binding pins the other five, but nothing
-    pins the risk policy at composition: a V4 root holding a different policy
-    would compose with the new binding and the old policy once the binding moved.
+    pinned artefacts were written. A V4 root holding a different policy is
+    refused as well. Since P1-T12 composition pins the risk policy too, so once
+    the binding moved that root would not compose with the old policy: it would
+    be refused on the pin until the file was replaced. The rule stays, because
+    an install that left the runtime refusing every run is worse than one that
+    never started, and the file is the owner's to decide about.
     """
     from .binding import PAPER_OPERATIONS_RUNTIME_BINDING_VERSION
 
@@ -820,8 +827,8 @@ def _require_risk_policy_replaceable(plan: DeploymentInstallPlan) -> None:
         raise RuntimeBindingError(
             Code.DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT,
             f"this runtime holds a risk policy at {policy.target} that is not the "
-            "staged one. Nothing pins the risk policy at composition, so the new "
-            "binding would compose with the old policy once it moved. The file is not "
+            "staged one. Once the binding moved, composition would refuse this runtime "
+            "on the risk policy pin until the file was replaced. The file is not "
             "overwritten: the owner decides what to do with it",
         )
 

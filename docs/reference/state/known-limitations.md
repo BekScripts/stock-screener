@@ -28,17 +28,32 @@ The residual risk is that nobody runs it. That is a procedural gap, not a
 software one, and naming it here is the mitigation.
 
 **`deployment-install` never replaces a different risk policy, and supersedes
-only V1 or V4 (P1-T4).** No binding version pins the risk policy at
-composition: `OPERATOR_INPUT_FILES` gives it no binding field, and
-`compose_operations` reads it unpinned. So the install refuses before any write
-in three cases:
+only V1 or V4 (P1-T4).** A V1 binding pins no artefact, so a V1 root's policy is
+read unpinned. Since P1-T12 a V2, V3 or V4 binding pins the risk policy at
+composition, to the approved policy it names. `OPERATOR_INPUT_FILES` still gives
+the policy no binding field, because the bound value digests the owner's
+approval rather than the file. The install refuses before any write in three
+cases:
 
 - a V1 root that holds any `risk_policy.json`;
 - a V4 root that holds one which is not byte-identical to the staged policy;
 - a V2 or V3 predecessor, whose pins its write order was not argued for.
 
-Changing the paper risk policy on an installed runtime is therefore not
-something this command does. A held file is the owner's to decide about.
+Composition would now refuse the second case once the binding moved, rather than
+size with the old policy. The install still refuses it first, so it never leaves
+a runtime that refuses every run. Changing the paper risk policy on an installed
+runtime is therefore not something this command does. A held file is the
+owner's to decide about.
+
+**Under the earlier paper approval, `max_positions` is not pinned (P1-T12).**
+`paper_risk_policy()` declares `max_positions` unrepresentable: its engine could
+not hold the owner's NO CAP, so an operator states a substitute, and no binding
+records it. The composition pin reads that one field from the file and pins
+every other limit. Pinning it too would need the substitute recorded, which is a
+new binding version. `paper_risk_policy_v2()`, the policy `deployment-install`
+binds, declares no field unrepresentable, so a runtime installed by P1-T4 is
+pinned on every limit. Only a V2 or V3 binding issued with the earlier approval
+carries this gap.
 
 **On a V1 runtime, the staged account identity is tied to the books through a
 digest equality (P1-T4).** A V1 binding records only `account_binding_fingerprint`,
