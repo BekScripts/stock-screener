@@ -16,6 +16,7 @@ import ast
 import hashlib
 import inspect
 import json
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -567,7 +568,9 @@ def test_a_missing_approved_by_is_refused_before_any_write(staged: Path) -> None
     run = grant_command(staged, "--confirm", approved_by=None)
 
     assert run.exit_code == 2
-    assert "--approved-by" in run.output
+    # Typer renders a usage error through rich, which styles it when it detects
+    # CI (GITHUB_ACTIONS), splitting the option name with escape codes.
+    assert "--approved-by" in re.sub(r"\x1b\[[0-9;]*m", "", run.output)
     assert tree_digest(staged) == before
 
 
