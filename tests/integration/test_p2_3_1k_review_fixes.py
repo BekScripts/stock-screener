@@ -1022,22 +1022,6 @@ def test_a_runtime_with_an_unresolved_submission_may_not_execute(
     assert environment._unresolved_submissions() == ("cid-1",)
 
 
-@pytest.mark.integration
-def test_the_journal_comparison_gap_is_named_rather_than_implied() -> None:
-    """What is *not* reconciled is stated in the report.
-
-    The reviewed three-way comparison needs the submitted orders and their
-    filled quantities. This runtime retains neither — the execution journal
-    records no quantity of its own by design — so wiring it needs a durable
-    order record first. Saying so beats a report that looks complete.
-    """
-    source = (REPO_ROOT / "src" / "stock_screener" / "paper_runtime" / "environment.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert "NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD" in source
-
-
 # --------------------------------------------------------------------------- #
 # §3 the routing map is pinned
 # --------------------------------------------------------------------------- #

@@ -1,9 +1,9 @@
 """The provider adapter: paths, payload shapes, and the account check on reads.
 
 One provider's REST surface, expressed narrowly. The adapter can read the
-account, read a position, read an order by its client id, read the executions of
-an order, cancel an order, and submit one. That is the whole surface, and the
-omissions are deliberate:
+account, read a position, read an order by its client id, list the orders
+submitted since a moment, read the executions of an order, cancel an order, and
+submit one. That is the whole surface, and the omissions are deliberate:
 
 * **no funding or transfer call**, so no code path moves money into or out of
   the account;
@@ -77,7 +77,13 @@ __all__ = [
 OPEN_ORDER_QUERY: dict[str, str] = {"status": "open"}
 
 #: The order-listing query that answers "what has this account ever done".
+#: One page at the provider's default size of 50; `orders_submitted_after` is
+#: the paginated read of the same history.
 ORDER_HISTORY_QUERY: dict[str, str] = {"status": "all"}
+
+#: The most orders one listing page may carry: Alpaca's maximum. Its default is
+#: 50, which is all `ORDER_HISTORY_QUERY` ever returns.
+ORDER_HISTORY_PAGE_SIZE = 500
 
 #: Which provider this adapter speaks to.
 PROVIDER = "ALPACA"
@@ -373,6 +379,85 @@ class AlpacaPaperAdapter:
             ExecutionError: `BROKER_UNREACHABLE` if the listing cannot be read.
         """
         return self._order_listing(ORDER_HISTORY_QUERY, received_at=received_at)
+
+    def orders_submitted_after(
+        self, after: str, *, page_size: int = ORDER_HISTORY_PAGE_SIZE
+    ) -> tuple[ExternalOrderSnapshot, ...]:
+        """List every order submitted after a moment, oldest first, page by page.
+
+        Reads only. The first page asks for orders submitted after `after`; each
+        later page asks for those submitted after the last order of the page
+        before it, by `after_order_id` alone, because Alpaca refuses that cursor
+        combined with a timestamp. A page shorter than `page_size` is the last.
+        A full page is followed by another, so a history whose length is a
+        multiple of `page_size` ends on an empty page.
+
+        The pages are separate reads, not one observation, as separate order
+        reads were. Rows are returned as read: an order two pages both carry
+        appears twice, and the caller decides what that means.
+
+        Args:
+            after: An RFC 3339 instant. Orders submitted at or before it are not
+                listed.
+            page_size: The most orders a page may carry, from 1 to
+                `ORDER_HISTORY_PAGE_SIZE`.
+
+        Returns:
+            Every order the pages listed, in the order they were listed.
+
+        Raises:
+            ExecutionError: `BROKER_CAPABILITY_UNSUPPORTED` for a page size out
+                of range; `BROKER_UNREACHABLE` if a page cannot be read, since a
+                listing that stopped early would read as orders that do not
+                exist; `REMOTE_STATE_UNKNOWN` if a page is not a list of orders
+                or a full page's last order gives no new cursor; whatever
+                `ExternalOrderSnapshot.from_payload` refuses in a row.
+        """
+        if not 1 <= page_size <= ORDER_HISTORY_PAGE_SIZE:
+            raise ExecutionError(
+                Code.BROKER_CAPABILITY_UNSUPPORTED,
+                f"an order history page holds 1 to {ORDER_HISTORY_PAGE_SIZE} orders, "
+                f"not {page_size}",
+            )
+        base = {"status": "all", "direction": "asc", "limit": str(page_size)}
+        params: dict[str, str] | None = {**base, "after": after}
+        cursors: set[str] = set()
+        listed: list[ExternalOrderSnapshot] = []
+        # Ends on a short page. Each further page needs a cursor no page has
+        # given before, so a venue repeating itself cannot keep it going.
+        while params is not None:
+            page = len(cursors) + 1
+            response = read_with_retry(
+                self.transport, ORDERS_PATH, params=params, limit=self.read_limit
+            )
+            if not response.ok:
+                raise ExecutionError(
+                    Code.BROKER_UNREACHABLE,
+                    f"page {page} of the order history could not be read "
+                    f"({response.outcome}). The pages before it are not taken as the "
+                    "whole history: the orders after them would read as not existing",
+                )
+            rows = response.body
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                raise ExecutionError(
+                    Code.REMOTE_STATE_UNKNOWN,
+                    f"page {page} of the order history is not a list of orders",
+                )
+            listed.extend(ExternalOrderSnapshot.from_payload(row) for row in rows)
+            if len(rows) < page_size:
+                params = None
+                continue
+            cursor = str(rows[-1].get("id", "")).strip()
+            if not cursor or cursor in cursors:
+                raise ExecutionError(
+                    Code.REMOTE_STATE_UNKNOWN,
+                    f"page {page} of the order history was full and its last order "
+                    f"gives no new cursor ({cursor or 'no id'}), so the listing "
+                    "cannot advance and is not taken as complete",
+                )
+            cursors.add(cursor)
+            params = {**base, "after_order_id": cursor}
+        return tuple(listed)
 
     def _order_listing(
         self, query: dict[str, str], *, received_at: str

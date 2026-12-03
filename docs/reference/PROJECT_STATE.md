@@ -32,7 +32,7 @@ The goal is a system that trades by itself. **It does not do that yet.**
 | Portfolio risk engine, accounting books, execution engine | Built, tested offline | [Risk engine](portfolio-risk-engine.md), [accounting](portfolio-accounting.md), [execution](execution-engine.md) |
 | Connection to the Alpaca paper account | Proven once | One authorised order went out and was booked on 2026-10-07. The paper book was opened on 2026-10-10 with $91,636.94 cash and no positions |
 | Unattended paper trading | **Has never completed one cycle** | The runtime is bound to V1, not armed, and its control state is `KILLED`. Both 20-session trials stopped at 0 of 20. [Paper operations](paper-operations.md) |
-| Review of the paper deployment code | 9 findings, 8 fixed, 1 partly fixed | The open part: operations cannot yet compare the broker's orders and fills against its own journal, because nothing durable records them. [Phase log](state/phase-log.md), P2.3.1K |
+| Review of the paper deployment code | 9 findings, all fixed in code | The last one: reconciliation now compares the broker's orders and fills with the runtime's execution journal (P1-T5). Not yet run against the paper account. [Phase log](state/phase-log.md), P2.3.1K |
 | Live trading with real money | Absent, not just disabled | No live endpoint, flag or fallback exists, and no configuration can add one. [Things not to change](state/do-not-change.md) |
 
 ## What stands between today and the first unattended paper rebalance
@@ -66,9 +66,10 @@ done):
    **Fixed 2026-12-02** (P1-T2, PR #33): a decision now requires its
    session's stored scores.
 
-**One gap in verification:** orders and fills are not recorded durably, so the
-reconciliation cannot compare the journal (`NOT_AVAILABLE`). It does not block
-a run.
+**The journal comparison is built, not yet run on the real account** (P1-T5):
+every order the execution journal holds is compared with the venue's record of
+it, and a break or an untrustworthy journal blocks the run. Cash is still not
+compared.
 
 **Found in review on 2026-12-02, both fixed the same day:**
 

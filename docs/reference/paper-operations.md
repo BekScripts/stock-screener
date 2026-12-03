@@ -662,6 +662,107 @@ Limits:
   than the runtime ordered. It is listed in the settlement outcome, and no new
   plan is sized while it stands.
 
+### The journal compared with the venue, order by order (P1-T5)
+
+Reconciliation compares three records: the book, the venue, and the runtime's
+own journal of what it sent and had filled. Until P1-T5 the third was reported
+as `journal_comparison: NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD`.
+
+**No record was added.** The execution journal already holds what the
+comparison needs, at the generation the binding names, in a hash chain with a
+head anchor:
+
+| Event | Carries | Written |
+| --- | --- | --- |
+| `ORDER_CREATED` | the order: identity, side, quantity | before the order is sent |
+| `ORDER_ACKNOWLEDGED` | that the venue accepted it | when the venue answered with it |
+| `ORDER_FILLED` | each execution and its quantity | when its batch settles |
+| `FILL_APPLIED` | the ledger event the fill became, and **no quantity** | after the book admits it |
+
+The derived ledger gives, per order, the quantity sent and
+`cumulative_filled_quantity`. `FILL_APPLIED` is unchanged: the position lives in
+the book alone.
+
+**What is compared** (`paper_runtime/journal_comparison.py`). Every order the
+journal holds is matched, by its derived client order id, against the venue's
+order history since the bootstrap epoch. The adapter lists that history once
+per reconciliation with `orders_submitted_after`:
+
+| Page | Query on `GET /v2/orders` |
+| --- | --- |
+| first | `status=all`, `direction=asc`, `limit=500`, `after=<bootstrap epoch>` |
+| each next | the same, with `after_order_id=<last order of the page before>` in place of `after` |
+
+A page shorter than 500 is the last. Alpaca refuses `after_order_id` combined
+with `after` or `until`, so a later page carries the cursor alone. A full page
+whose last order gives no new cursor is refused rather than read again.
+
+Only a journaled order the listing gives no single answer for is asked about by
+itself, with `read_order`. That covers an order the listing does not carry, since
+a missing row is not the venue saying it has no such order. It also covers an
+order two pages carry with different content, since the pages are read at
+different moments and neither row is chosen. An order repeated unchanged is one
+answer. So for `n` orders submitted since the epoch, one reconciliation's
+comparison reads `n // 500 + 1` pages, plus one request per such order, where
+it made one per journaled order. A failed read is retried as every read
+is. Venue orders the journal does not hold are not compared here; open ones
+are already counted as `unexpected_remote_orders`.
+
+The two are compared by `order_breaks`
+(`execution/external/reconciliation.py`), the order comparison
+`reconcile_external` also uses. It is the reviewed rule, made public as
+`position_breaks` was, and `reconcile_external` decides exactly what it did.
+The runtime adds three things:
+
+- **Unsettled orders are pending.** A batch's fills reach the journal only once
+  every order of it is terminal at the venue, so the venue leads the journal on
+  an outstanding order by design. `REMOTE_FILL_MISSING_LOCAL` and
+  `REMOTE_ORDER_MISMATCH` on an outstanding order go to
+  `journal_pending_findings`. On a settled order they stand.
+- **An acknowledged order the venue does not know blocks.** The reviewed rule
+  flags a local order the venue lacks only once it has fills
+  (`LOCAL_FILL_MISSING_REMOTE`). An order the journal holds `ACKNOWLEDGED`,
+  `PARTIALLY_FILLED`, `FILLED` or `EXPIRED` with nothing filled, which the
+  venue reports it does not have, is `REMOTE_ORDER_NOT_FOUND`, blocking.
+- **A record that cannot be trusted is never "no orders".** Each of these is a
+  blocking reason:
+
+  | Condition | Why it blocks |
+  | --- | --- |
+  | `generation.json` is missing | the bootstrap writes it so an absent journal and an empty one differ |
+  | a record does not parse or its chain does not verify | the journal is refused, not read without it |
+  | the head anchor is not `CONSISTENT` or `RECOVERY_REQUIRED` | its completeness is unestablished |
+  | an intent recorded since the bootstrap epoch names an order the journal lacks | every order is journaled before its intent is written, so the journal is missing orders |
+  | a page of the order history cannot be read, is not a list of orders, or gives no new cursor | the pages before it are not the whole history; no order is then asked about by itself |
+  | the venue cannot be asked about an order | not knowing is not agreement |
+
+  Intents recorded before the epoch, such as the P2.2E canary's, are not the
+  runtime's and are not checked.
+
+**What it reports.** The reconciliation result carries:
+
+| Key | Holds |
+| --- | --- |
+| `journal_comparison` | `RECONCILED`, `PENDING_SETTLEMENT`, `BREAKS_WARNING` or `BREAKS_BLOCKING` |
+| `journal_comparison_policy` | `EXTERNAL_PAPER_THREE_WAY_RECONCILIATION_V1` |
+| `journal_source` | `RUNTIME_EXECUTION_JOURNAL` |
+| `journal_orders_compared` | how many journaled orders were compared |
+| `journal_breaks` | the findings that stand, most severe first |
+| `journal_blocking_breaks` | how many of them block |
+| `journal_pending_findings` | findings an outstanding order explains, each naming it |
+| `journal_blocking_reasons` | why the journal or the venue could not be trusted |
+
+A blocking break or a blocking reason makes `may_execute` false and the verdict
+`BREAKS_BLOCKING`, and each reason appears in `blocking_reasons` prefixed
+`journal comparison:`. A warning is reported and blocks nothing. An order that
+ended part-filled, such as a DAY order expiring with quantity outstanding,
+carries the reviewed `REMOTE_ORDER_MISMATCH` warning on every reconciliation
+after it.
+
+**Cash is not compared.** The runtime has never compared it, and the reviewed
+rule's tolerance is zero, so every cent of difference would block. A tolerance
+is an owner decision.
+
 ### Decision and execution are different events
 
 `PAPER_OPERATIONS_SCHEDULE_V1_1` adds purpose-tagged slots beside V1 rather than

@@ -303,6 +303,12 @@ class AlphaTraderPaperOperationsEnvironment:
         that is reported as pending against those orders rather than as a
         break. Once they settle, any remaining difference is a break.
 
+        The journal is the third record. Every order the execution journal
+        holds is compared with the venue's answer for it by the reviewed order
+        comparison (`journal_comparison.compare_journal`): a blocking finding,
+        or a journal that cannot be trusted, blocks; an unsettled order's
+        difference is pending, as it is for positions. Cash is not compared.
+
         Returns:
             The three-way verdict, whether the run may execute, and the counts
             the coordinator's gates read.
@@ -337,6 +343,12 @@ class AlphaTraderPaperOperationsEnvironment:
                 f"fill settlement refused: {self._settlement_refusal}. The book is "
                 "unchanged and the positions are not reconciled"
             )
+        # The third record: what this runtime sent and had filled, from its
+        # execution journal, against what the venue says about each order.
+        journal = self._compare_journal()
+        blocking_reasons.extend(
+            f"journal comparison: {reason}" for reason in journal.blocking_reasons
+        )
         breaks = (
             len(foreign)
             + comparison["unexplained_remote_positions"]
@@ -349,7 +361,7 @@ class AlphaTraderPaperOperationsEnvironment:
         # no resolution *is* an unresolved remote state. This was a hardcoded
         # `False` while the evidence sat on disk unread.
         unresolved = self._unresolved_submissions()
-        clean = breaks == 0 and not unresolved and not blocking_reasons
+        clean = breaks == 0 and not unresolved and not blocking_reasons and journal.may_execute
         verdict = (
             "BREAKS_BLOCKING"
             if not clean
@@ -377,13 +389,7 @@ class AlphaTraderPaperOperationsEnvironment:
             "positions_pending_settlement": comparison["positions_pending_settlement"],
             "pending_position_findings": comparison["pending_position_findings"],
             "runtime_open_orders": len(ours),
-            # Named rather than silently absent. The reviewed three-way
-            # comparison in `reconcile_external` needs the submitted orders and
-            # their filled quantities, and this runtime retains neither in a
-            # readable form — the execution journal records no quantity of its
-            # own by design. Wiring it needs a durable order/fill record first,
-            # which is a contract addition rather than a wiring change.
-            "journal_comparison": "NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD",
+            **journal.report(),
             "bootstrap_epoch": epoch,
             "epoch_note": (
                 "activity before the bootstrap epoch is historical evidence at the "
@@ -638,6 +644,36 @@ class AlphaTraderPaperOperationsEnvironment:
             return tuple(SubmissionIntentLog(self.root / "submissions").unresolved_intents())
         except Exception:
             return ()
+
+    def _compare_journal(self) -> Any:
+        """Compare this runtime's execution journal with the venue, order by order.
+
+        Returns:
+            The `JournalComparison`. A journal or intent log that cannot be
+            opened at all is a blocking comparison, never an empty one.
+        """
+        from stock_screener.execution.external import SubmissionIntentLog
+
+        from .journal_comparison import JournalComparison, compare_journal
+
+        try:
+            store = self._execution_store()
+            intent_log = SubmissionIntentLog(self.root / "submissions")
+        except Exception as exc:
+            return JournalComparison(
+                verdict="BREAKS_BLOCKING",
+                blocking_reasons=(
+                    f"the execution journal could not be opened at its bound generation "
+                    f"({type(exc).__name__}), so the orders it holds are not compared "
+                    "and are not read as none",
+                ),
+            )
+        return compare_journal(
+            store=store,
+            intent_log=intent_log,
+            adapter=self.adapter,
+            epoch=self.binding.bootstrap_epoch,
+        )
 
     def _outstanding_orders(self) -> tuple[OutstandingOrder, ...]:
         """The runtime's orders that have not settled into the book.

@@ -55,6 +55,24 @@ binds, declares no field unrepresentable, so a runtime installed by P1-T4 is
 pinned on every limit. Only a V2 or V3 binding issued with the earlier approval
 carries this gap.
 
+**The journal comparison lists the whole order history since the epoch on every
+reconciliation (P1-T5).** For `n` orders submitted since the bootstrap epoch,
+`n // 500 + 1` listing pages, plus one `read_order` for each journaled order the
+listing does not answer for. `tests/integration/test_p1_t5_order_history.py` pins 600
+journaled orders at no more than three requests. The listing still grows by one
+page per 500 orders the account sends, because every terminal order is listed
+again each time. Listing only orders that can still change would need a durable
+record of what was last found to agree, and is not built. Nothing paces these
+requests against the account's rate limit either; that is P1-T13's, for every
+venue request the runtime makes.
+
+**An order that ended part-filled warns on every reconciliation after it
+(P1-T5).** The reviewed comparison reports a terminal order with quantity
+outstanding as `REMOTE_ORDER_MISMATCH`, a warning, even when the journal
+records the same expiry. So `journal_comparison` reads `BREAKS_WARNING` from
+then on. It blocks nothing, and the top-level verdict is unaffected. Changing
+what the reviewed comparison decides is out of P1-T5's scope.
+
 **On a V1 runtime, the staged account identity is tied to the books through a
 digest equality (P1-T4).** A V1 binding records only `account_binding_fingerprint`,
 which also digests capabilities and cannot be reproduced from an identity. The

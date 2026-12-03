@@ -140,6 +140,15 @@ class CycleVenue:
     #: Quantity the venue holds beyond its own executions, per symbol: a trade
     #: nothing in this runtime made.
     extra: dict[str, Decimal] = field(default_factory=dict)
+    #: Whether the venue refuses to answer about a single order (P1-T5).
+    refuse_order_reads: bool = False
+    #: Whether the venue refuses to list its order history (P1-T5).
+    refuse_history: bool = False
+    #: Symbols whose orders the history listing leaves out, though a single
+    #: read still finds them (P1-T5).
+    history_omits: set[str] = field(default_factory=set)
+    #: Cash the venue states beyond what its executions explain (P1-T5).
+    cash_offset: Decimal = Decimal(0)
 
     def client(self) -> httpx.Client:
         """An HTTP client whose network is this script."""
@@ -194,7 +203,7 @@ class CycleVenue:
 
     def cash(self) -> Decimal:
         """Opening cash less what the executions cost, in cents as the venue reports it."""
-        return (OPENING_CASH - self.spent()).quantize(Decimal("0.01"))
+        return (OPENING_CASH - self.spent() + self.cash_offset).quantize(Decimal("0.01"))
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         """Answer one request, or refuse a host that is not the paper venue."""
@@ -203,7 +212,9 @@ class CycleVenue:
         path = request.url.path
         method = request.method
         body = json.loads(request.content) if request.content else {}
-        self.calls.append({"method": method, "path": path, "json": body})
+        self.calls.append(
+            {"method": method, "path": path, "json": body, "params": dict(request.url.params)}
+        )
         if method == "POST" and path == "/v2/orders":
             return httpx.Response(200, json=self._accept(body))
         if path == "/v2/account":
@@ -237,19 +248,37 @@ class CycleVenue:
                 200, json=[row for row in self.fills if not wanted or row["order_id"] == wanted]
             )
         if path == "/v2/orders:by_client_order_id":
+            if self.refuse_order_reads:
+                return httpx.Response(403, json={"message": "forbidden"})
             wanted = request.url.params.get("client_order_id")
             for row in self.orders:
                 if row["client_order_id"] == wanted:
                     return httpx.Response(200, json=row)
             return httpx.Response(404, json={"message": "order not found"})
         if path == "/v2/orders":
-            status = request.url.params.get("status", "all")
+            if request.url.params.get("status", "all") != "open":
+                return self._history(request.url.params)
             working = {"accepted", "new", "partially_filled"}
             return httpx.Response(
-                200,
-                json=[row for row in self.orders if status != "open" or row["status"] in working],
+                200, json=[row for row in self.orders if row["status"] in working]
             )
         return httpx.Response(200, json={})
+
+    def _history(self, params: httpx.QueryParams) -> httpx.Response:
+        """List the order history oldest first, one page at a time, as Alpaca does.
+
+        Every order here was submitted after the epoch, so `after` filters
+        nothing. `after_order_id` resumes after the named order, and is refused
+        alongside a timestamp, as Alpaca refuses it.
+        """
+        if self.refuse_history:
+            return httpx.Response(403, json={"message": "forbidden"})
+        cursor = params.get("after_order_id")
+        if cursor is not None and ("after" in params or "until" in params):
+            return httpx.Response(422, json={"message": "after_order_id excludes after/until"})
+        rows = [row for row in self.orders if row["symbol"] not in self.history_omits]
+        start = 0 if cursor is None else [row["id"] for row in rows].index(cursor) + 1
+        return httpx.Response(200, json=rows[start : start + int(params.get("limit", "50"))])
 
     def _accept(self, body: dict[str, Any]) -> dict[str, Any]:
         """Accept one order and execute it as the fill script says."""
@@ -1124,3 +1153,439 @@ def test_an_execution_over_an_unsettled_batch_is_refused_and_sends_nothing(
     assert refusal.value.code == Code.FILLS_AWAITING_SETTLEMENT
     assert len(venue.mutations) == posts_before
     assert after.head_hash == before.head_hash
+
+
+# =========================================================================== #
+# P1-T5 — the execution journal compared with the venue, order by order
+# =========================================================================== #
+#
+# The execution journal records every order before it is sent and every
+# execution its settlement admits. Every reconciliation now compares those with
+# what the venue says about each order, through the reviewed `order_breaks`, in
+# place of `NOT_AVAILABLE_REQUIRES_DURABLE_ORDER_RECORD`.
+
+#: AAA and BBB fill in full; CCC is acknowledged, never trades, and expires.
+UNTRADED_CCC: dict[str, tuple[Execution, ...]] = {**INTERLEAVED, "CCC": ()}
+
+
+def settled_with(
+    runtime: Any, db: Session, script: dict[str, tuple[Execution, ...]]
+) -> tuple[CycleVenue, SlotRun]:
+    """Decide, execute against `script`, close the session, settle the next day."""
+    venue, _run = executed_with(runtime, db, script)
+    venue.close_session()
+    return venue, run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+
+
+def reconcile_now(
+    runtime: Any, *, venue: CycleVenue, db: Session, before: Any = None
+) -> dict[str, Any]:
+    """The runtime's own reconciliation, composed through the production root.
+
+    Args:
+        runtime: The runtime.
+        venue: The scripted venue.
+        db: The research session.
+        before: Run after composing and before reconciling, to change what is
+            on disk without composition refusing it first.
+
+    Returns:
+        What `reconcile` returned.
+    """
+    composition = compose_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+    try:
+        if before is not None:
+            before()
+        result: dict[str, Any] = composition.environment.reconcile()
+    finally:
+        composition.close()
+    return result
+
+
+def order_id_for(runtime: Any, symbol: str) -> str:
+    """The local order id the execution journal holds for one symbol's order."""
+    from stock_screener.execution import ExecutionStore
+
+    identity = next(key for key, value in SYMBOLS.items() if value == symbol)
+    store = ExecutionStore(
+        runtime.root / RUNTIME_DIRECTORY / "execution",
+        generation=runtime.binding.execution_journal_generation,
+    )
+    return next(
+        order_id
+        for order_id, status in store.load_journal().derive().statuses.items()
+        if int(status.order.identity.identity_id) == identity
+    )
+
+
+def venue_order(venue: CycleVenue, symbol: str) -> dict[str, Any]:
+    """The venue's own record of one symbol's order."""
+    return next(row for row in venue.orders if row["symbol"] == symbol)
+
+
+def record_intent(runtime: Any, *, order_id: str, recorded_at: str) -> None:
+    """Record a submission intent, as the adapter does before a request."""
+    from stock_screener.execution import OrderSide
+    from stock_screener.execution.external import (
+        SubmissionIntent,
+        SubmissionIntentLog,
+        client_order_id_for,
+    )
+
+    SubmissionIntentLog(runtime.root / "submissions").record_intent(
+        SubmissionIntent(
+            order_id=order_id,
+            client_order_id=client_order_id_for(order_id),
+            execution_plan_id="another-plan",
+            binding_fingerprint="b" * 64,
+            symbol="AAA",
+            side=OrderSide.BUY,
+            quantity=Decimal(1),
+            recorded_at=recorded_at,
+        )
+    )
+
+
+def codes(result: dict[str, Any]) -> list[tuple[str, str]]:
+    """Each journal break's code and subject."""
+    return [(row["code"], row["subject"]) for row in result["journal_breaks"]]
+
+
+# -- AC1: a verdict, not NOT_AVAILABLE; a clean run is RECONCILED ----------- #
+
+
+def test_a_settled_execution_reports_the_journal_comparison_reconciled(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    _venue, observation = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+
+    result = recorded_reconciliation(paper_cycle_runtime, observation)
+
+    assert result["journal_comparison"] == "RECONCILED", result["journal_breaks"]
+    assert result["journal_orders_compared"] == 3
+    assert result["journal_breaks"] == []
+    assert result["journal_blocking_reasons"] == []
+    assert result["verdict"] == "RECONCILED"
+    assert result["may_execute"] is True
+
+
+def test_a_runtime_that_has_sent_nothing_compares_no_orders_and_reconciles(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    author_operator_inputs(paper_cycle_runtime.root)
+    store_cross_section(session, score_date=DECISION_SESSION)
+    decision = run_slot(paper_cycle_runtime, venue=CycleVenue(), db=session, now=DECISION_NOW)
+
+    result = recorded_reconciliation(paper_cycle_runtime, decision)
+
+    assert result["journal_comparison"] == "RECONCILED"
+    assert result["journal_orders_compared"] == 0
+    assert result["journal_source"] == "RUNTIME_EXECUTION_JOURNAL"
+
+
+# -- AC2: the venue reporting more filled than the journal ------------------ #
+
+
+def test_a_venue_fill_beyond_the_journal_on_a_settled_order_blocks(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # CCC filled half and expired; the journal settled it at half. The venue
+    # now says three quarters of it filled.
+    venue, _run = settled_with(paper_cycle_runtime, session, IN_ORDER)
+    order = venue_order(venue, "CCC")
+    order["filled_qty"] = str((Decimal(order["qty"]) * Decimal("0.75")).quantize(STEP))
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert result["journal_comparison"] == "BREAKS_BLOCKING"
+    assert codes(result) == [
+        ("REMOTE_FILL_MISSING_LOCAL", order_id_for(paper_cycle_runtime, "CCC"))
+    ]
+    assert result["position_breaks"] == [], "the positions agree; only the journal differs"
+    assert result["verdict"] == "BREAKS_BLOCKING"
+    assert result["may_execute"] is False
+
+
+# -- AC3: a local order the venue does not know ----------------------------- #
+
+
+def test_an_acknowledged_order_the_venue_does_not_know_blocks(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # CCC was acknowledged and never traded, so the reviewed comparison alone
+    # would not notice the venue losing it.
+    venue, _run = settled_with(paper_cycle_runtime, session, UNTRADED_CCC)
+    venue.orders.remove(venue_order(venue, "CCC"))
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert codes(result) == [("REMOTE_ORDER_NOT_FOUND", order_id_for(paper_cycle_runtime, "CCC"))]
+    assert result["journal_breaks"][0]["severity"] == "BLOCKING"
+    assert result["may_execute"] is False
+
+
+def test_a_filled_order_the_venue_does_not_know_blocks(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.orders.remove(venue_order(venue, "AAA"))
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert codes(result) == [
+        ("LOCAL_FILL_MISSING_REMOTE", order_id_for(paper_cycle_runtime, "AAA"))
+    ]
+    assert result["may_execute"] is False
+
+
+# -- AC4: a missing or tampered record is never "no orders" ----------------- #
+
+
+def _edit_a_record(execution: Path) -> None:
+    """Change one journal record's content without restamping its hash."""
+    record = sorted((execution / "journal").glob("*.json"))[0]
+    body = json.loads(record.read_text(encoding="utf-8"))
+    body["event"]["occurred_at"] = "2026-11-02T14:35:01+00:00"
+    record.write_text(json.dumps(body), encoding="utf-8")
+
+
+def _remove_the_tail(execution: Path) -> None:
+    """Delete the newest journal record, leaving the anchor that witnessed it."""
+    sorted((execution / "journal").glob("*.json"))[-1].unlink()
+
+
+def _remove_the_journal_and_its_anchor(execution: Path) -> None:
+    """Delete every record and the head anchor, keeping the lineage marker."""
+    import shutil
+
+    shutil.rmtree(execution / "journal")
+    (execution / "head.json").unlink()
+
+
+def _remove_the_store(execution: Path) -> None:
+    """Delete the whole execution store, lineage marker included."""
+    import shutil
+
+    shutil.rmtree(execution)
+
+
+@pytest.mark.parametrize(
+    ("tamper", "named"),
+    [
+        (_edit_a_record, "failed its chain check"),
+        (_remove_the_tail, "TRUNCATION_DETECTED"),
+        (_remove_the_journal_and_its_anchor, "the execution journal does not hold"),
+        (_remove_the_store, "lineage marker is missing"),
+    ],
+)
+def test_a_missing_or_tampered_order_record_blocks(
+    paper_cycle_runtime: Any, session: Session, no_network: None, tamper: Any, named: str
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    execution = paper_cycle_runtime.root / RUNTIME_DIRECTORY / "execution"
+
+    result = reconcile_now(
+        paper_cycle_runtime, venue=venue, db=session, before=lambda: tamper(execution)
+    )
+
+    assert result["journal_comparison"] == "BREAKS_BLOCKING"
+    assert any(named in reason for reason in result["journal_blocking_reasons"]), result[
+        "journal_blocking_reasons"
+    ]
+    assert any(reason.startswith("journal comparison: ") for reason in result["blocking_reasons"])
+    assert result["may_execute"] is False
+
+
+def test_a_venue_that_cannot_be_asked_about_an_order_blocks(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # The history lists none of the three, so each is asked about by itself,
+    # and the venue refuses every one of those reads.
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.history_omits = {"AAA", "BBB", "CCC"}
+    venue.refuse_order_reads = True
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert result["journal_comparison"] == "BREAKS_BLOCKING"
+    assert len(result["journal_blocking_reasons"]) == 3
+    assert all(
+        "could not be asked about order" in reason for reason in result["journal_blocking_reasons"]
+    )
+    assert result["may_execute"] is False
+
+
+def _comparison_reads(venue: CycleVenue) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The order history pages and the single-order reads the venue answered."""
+    pages = [
+        call
+        for call in venue.calls
+        if call["path"] == "/v2/orders"
+        and call["method"] == "GET"
+        and call["params"].get("status") == "all"
+    ]
+    singles = [call for call in venue.calls if call["path"] == "/v2/orders:by_client_order_id"]
+    return pages, singles
+
+
+def test_a_reconciliation_lists_the_history_once_and_asks_about_no_listed_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session, before=venue.calls.clear)
+
+    pages, singles = _comparison_reads(venue)
+    assert result["journal_comparison"] == "RECONCILED"
+    assert [page["params"] for page in pages] == [
+        {
+            "status": "all",
+            "direction": "asc",
+            "limit": "500",
+            "after": paper_cycle_runtime.binding.bootstrap_epoch,
+        }
+    ]
+    assert singles == []
+
+
+def test_an_order_the_history_does_not_list_is_asked_about_by_itself(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.history_omits = {"CCC"}
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session, before=venue.calls.clear)
+
+    _pages, singles = _comparison_reads(venue)
+    assert result["journal_comparison"] == "RECONCILED", result["journal_blocking_reasons"]
+    assert [call["params"] for call in singles] == [
+        {"client_order_id": _client_id(order_id_for(paper_cycle_runtime, "CCC"))}
+    ]
+
+
+def test_an_order_history_that_cannot_be_read_blocks_without_asking_order_by_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.refuse_history = True
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session, before=venue.calls.clear)
+
+    _pages, singles = _comparison_reads(venue)
+    assert result["journal_comparison"] == "BREAKS_BLOCKING"
+    assert any(
+        "order history since the bootstrap epoch could not be read" in reason
+        for reason in result["journal_blocking_reasons"]
+    ), result["journal_blocking_reasons"]
+    assert result["may_execute"] is False
+    assert singles == []
+
+
+def test_a_submission_since_the_epoch_the_journal_lacks_blocks(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    record_intent(paper_cycle_runtime, order_id="unjournaled-1", recorded_at=EXECUTION_NOW)
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert result["journal_comparison"] == "BREAKS_BLOCKING"
+    assert any("unjournaled-1" in reason for reason in result["journal_blocking_reasons"])
+
+
+def test_a_submission_from_before_the_epoch_is_not_this_runtimes(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # The P2.2E canary's order predates the runtime's book: historical
+    # evidence, not an order the runtime's journal should hold. Its intent is
+    # recorded with a resolution, as the canary's was.
+    from stock_screener.execution.external import SubmissionIntentLog, SubmissionOutcome
+
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    before = datetime.fromisoformat(paper_cycle_runtime.binding.bootstrap_epoch).replace(year=2025)
+    record_intent(paper_cycle_runtime, order_id="canary-1", recorded_at=before.isoformat())
+    SubmissionIntentLog(paper_cycle_runtime.root / "submissions").record_resolution(
+        _client_id("canary-1"),
+        outcome=SubmissionOutcome.REMOTE_CONFIRMED,
+        remote_order_id="remote-c",
+    )
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert result["journal_comparison"] == "RECONCILED", result["journal_blocking_reasons"]
+    assert result["may_execute"] is True
+
+
+def _client_id(order_id: str) -> str:
+    """The client order id derived for a local order id."""
+    from stock_screener.execution.external import client_order_id_for
+
+    return client_order_id_for(order_id)
+
+
+# -- AC5: partial fills across two sessions --------------------------------- #
+
+
+def test_between_sessions_an_unsettled_partial_fill_is_pending_in_the_journal(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    # AAA has half filled at the venue; nothing of the batch is in the journal
+    # yet, because a batch settles only once every order of it is terminal.
+    runtime, db, venue, _run = late_batch
+
+    result = recorded_reconciliation(runtime, run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW))
+
+    assert result["journal_comparison"] == "PENDING_SETTLEMENT", result["journal_breaks"]
+    assert result["journal_breaks"] == []
+    assert {row["subject"] for row in result["journal_pending_findings"]} == set(
+        result["pending_settlement_orders"]
+    )
+    assert result["may_execute"] is True
+
+
+def test_partial_fills_completed_the_next_session_reconcile_the_journal(
+    late_batch: tuple[Any, Session, CycleVenue, SlotRun],
+) -> None:
+    runtime, db, venue, _run = late_batch
+    run_slot(runtime, venue=venue, db=db, now=MIDDAY_NOW)
+    venue.trade_late()
+    venue.close_session()
+
+    result = recorded_reconciliation(
+        runtime, run_slot(runtime, venue=venue, db=db, now=OBSERVATION_NOW)
+    )
+
+    assert result["journal_comparison"] == "RECONCILED", result["journal_breaks"]
+    assert result["journal_pending_findings"] == []
+    assert result["verdict"] == "RECONCILED"
+
+
+def test_an_order_that_expired_part_filled_carries_the_reviewed_warning_only(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # CCC filled half and expired, and the journal agrees. The reviewed
+    # comparison reports an order that ended with quantity outstanding as a
+    # warning; it does not block.
+    _venue, observation = settled_with(paper_cycle_runtime, session, IN_ORDER)
+
+    result = recorded_reconciliation(paper_cycle_runtime, observation)
+
+    assert result["journal_comparison"] == "BREAKS_WARNING"
+    assert codes(result) == [("REMOTE_ORDER_MISMATCH", order_id_for(paper_cycle_runtime, "CCC"))]
+    assert result["verdict"] == "RECONCILED"
+    assert result["may_execute"] is True
+
+
+# -- cash is reported by nobody here, and blocks nothing -------------------- #
+
+
+def test_a_cash_difference_at_the_venue_does_not_block(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    venue, _run = settled_with(paper_cycle_runtime, session, INTERLEAVED)
+    venue.cash_offset = Decimal("1.00")
+
+    result = reconcile_now(paper_cycle_runtime, venue=venue, db=session)
+
+    assert result["journal_comparison"] == "RECONCILED"
+    assert result["may_execute"] is True
