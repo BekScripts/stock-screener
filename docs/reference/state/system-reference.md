@@ -288,6 +288,30 @@ step 3 remains.
 | `DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT` | a V1 root holds any risk policy, or a V4 root holds one that is not the staged policy |
 | `DEPLOYMENT_INSTALL_INTERRUPTED` | a step failed after the first write; the message names the step, the binding left active, and the code composition refuses it with |
 
+### Paper deployment grant
+
+Added with P1-T11 on 2026-12-03. Detail:
+[paper operations](../paper-operations.md#drafting-the-strategy-grant-for-a-staged-universe-p1-t11).
+
+`paper_runtime/deployment_grant.py`
+(`paper-ops deployment-grant --staging <dir> --approved-by <name> [--confirm]`)
+drafts a `STRATEGY_DEPLOYMENT_AUTHORIZATION_V2` grant for the universe in a
+`PAPER_DEPLOYMENT_STAGING_V1` directory. It adds no contract version: the grant
+contract and the manifest's shape are unchanged. It writes only the staging
+directory:
+
+| File | Change |
+| --- | --- |
+| `runtime/strategy_authorization.json` | the drafted grant; `supersedes` is the grant staging copied |
+| `evidence/superseded_strategy_authorization.json` | new: the grant staging copied, byte for byte |
+| `MANIFEST.json` | the `STRATEGY_AUTHORIZATION` row's `sha256`, `fingerprint` and `binding_field`; a new `SUPERSEDED_STRATEGY_AUTHORIZATION` row (binding field `""`) |
+| `REVIEW.md` | the *Strategy authorisation* section and the opening line |
+
+| Refusal code | Meaning |
+| --- | --- |
+| `DEPLOYMENT_GRANT_REFUSED` | empty `--approved-by`; staging directory absent, inside the root, without a staging manifest or `REVIEW.md`; a superseded grant already kept; a write target resolving outside the directory; a write that stopped part-way |
+| `DEPLOYMENT_STAGED_ARTEFACT_MISMATCH` | a listed file that is missing, outside the directory, or does not match its SHA-256 or its fingerprint; an unknown or repeated manifest row; a risk policy that is not the approved one; a strategy this build does not produce; a directory that changed after it was verified |
+
 ## Database migrations
 
 Head is **`0030`**. One revision per schema change; the chain is linear.

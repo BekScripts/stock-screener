@@ -535,6 +535,33 @@ the real `paper-ops deployment-install`.
 | `test_nothing_in_the_install_can_arm_or_reach_a_host` | the command constructs no transport, adapter or arming grant |
 | `test_no_run_path_module_imports_the_install_command` | no scheduled run can reach the command that rebinds the runtime |
 
+P1-T11 (added 2026-12-03) pins `paper-ops deployment-grant` in
+`tests/integration/test_p1_t11_deployment_grant.py`. These tests stage with
+P1-T3's `stage_deployment` against a bootstrapped temporary V1 root, and drive
+the real command.
+
+| Test | Protects |
+| --- | --- |
+| `test_require_authorization_accepts_the_grant_for_the_staged_strategy_and_universe` | the drafted grant authorises exactly the staged strategy over the staged universe |
+| `test_the_install_accepts_the_drafted_grant_and_binds_it` | P1-T4's install consumes the drafted grant and binds it into V4 |
+| `test_the_grant_records_the_owner_the_build_the_clock_and_paper_only` | `approved_by`, `code_commit`, `created_at`, `EXTERNAL_PAPER`, `IN_FORCE` |
+| `test_the_grant_notes_name_the_manifest_digest_that_was_reviewed` | the grant records which review it approves |
+| `test_every_manifest_row_matches_its_file_after_the_grant` | the manifest still verifies after the write |
+| `test_running_it_again_verifies_the_manifest_and_reports_already_covered` | the command's own verification accepts its output, and a re-run changes nothing |
+| `test_the_review_says_the_grant_covers_the_staged_universe` | `REVIEW.md` no longer says the grant does not cover the universe |
+| `test_the_superseded_grant_is_kept_byte_for_byte_under_evidence` | the replaced grant is evidence, never deleted |
+| `test_the_grant_supersedes_the_one_it_replaces` | `supersedes` names the replaced grant |
+| `test_without_confirm_the_staging_directory_is_byte_identical` | the plan writes nothing |
+| `test_a_tampered_staging_file_is_refused_before_any_write` | changed bytes, a re-stamped digest, a blanked fingerprint and an edited instrument mapping are each refused |
+| `test_a_strategy_this_build_does_not_produce_is_refused` | a grant is never drafted for a policy this code would not run |
+| `test_a_missing_approved_by_is_refused_before_any_write` | no grant without an approver |
+| `test_an_empty_approved_by_is_refused_before_any_write` | a blank approver is not an approver |
+| `test_a_staging_directory_inside_the_operations_root_is_refused` | the command never writes into the runtime root |
+| `test_a_superseded_grant_already_kept_is_never_overwritten` | kept evidence is never replaced |
+| `test_nothing_outside_the_staging_directory_changes` | every write lands in the staging directory |
+| `test_nothing_in_the_grant_command_can_read_the_venue_the_scores_or_the_books` | the command constructs no transport, opens no database and reads no binding or book |
+| `test_no_run_path_module_imports_the_grant_command` | no scheduled run can reach the command that writes an authority |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

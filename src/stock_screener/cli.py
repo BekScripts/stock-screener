@@ -9709,6 +9709,84 @@ def paper_ops_deployment_plan_command(
     typer.echo("  STAGED FOR REVIEW. Nothing was approved, installed or sent to the venue.")
 
 
+@paper_ops_app.command("deployment-grant")
+def paper_ops_deployment_grant_command(
+    staging: Annotated[
+        Path,
+        typer.Option(
+            "--staging",
+            help="The reviewed staging directory `deployment-plan` wrote.",
+        ),
+    ],
+    approved_by: Annotated[
+        str,
+        typer.Option(
+            "--approved-by",
+            help="Who approves the strategy over the staged universe. Recorded in the grant.",
+        ),
+    ],
+    confirm: Annotated[
+        bool,
+        typer.Option(
+            "--confirm",
+            help=(
+                "Write the grant into the staging directory. Without it the command "
+                "verifies everything, prints the grant it would write, and changes nothing."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Draft the strategy grant for a staged universe. Writes only the staging directory.
+
+    A grant names one exact universe, and every staging holds a new one, so the
+    reviewed grant staging copied never covers it. This verifies the staging
+    directory against its manifest, builds a STRATEGY_DEPLOYMENT_AUTHORIZATION_V2
+    grant for the strategy this build produces over the staged universe, and
+    with --confirm writes it into the staging directory's runtime/, keeping the
+    grant it supersedes under evidence/ and updating MANIFEST.json and
+    REVIEW.md. Running it with your name is the approval. Reads no network, no
+    score store and no runtime books; installs, rebinds and arms nothing.
+    """
+    from stock_screener.paper_operations import SystemClock
+    from stock_screener.paper_runtime import RuntimeBindingError
+    from stock_screener.paper_runtime.deployment_grant import draft_grant, write_grant
+
+    _bootstrap()
+    try:
+        draft = draft_grant(
+            root=_operations_root(),
+            staging=staging,
+            approved_by=approved_by,
+            code_commit=_git_commit(),
+            now=SystemClock().iso(),
+        )
+    except RuntimeBindingError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
+
+    typer.echo("")
+    for line in draft.lines():
+        typer.echo(line)
+    typer.echo("")
+    if draft.covered:
+        typer.echo(f"  ALREADY COVERED. The staged grant, approved by {draft.staged.approved_by},")
+        typer.echo("  covers the staged universe. Nothing was drafted or changed.")
+        return
+    if not confirm:
+        typer.echo("  PLAN ONLY. Nothing was changed. Pass --confirm to write the grant.")
+        return
+    try:
+        written = write_grant(draft)
+    except RuntimeBindingError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
+    for path in written:
+        typer.echo(f"  wrote {path.relative_to(staging).as_posix()}")
+    typer.echo("")
+    typer.echo(f"  GRANT WRITTEN, approved by {draft.grant.approved_by}. Nothing was installed,")
+    typer.echo("  rebound or armed. `deployment-install --from` this directory installs it.")
+
+
 @paper_ops_app.command("deployment-install")
 def paper_ops_deployment_install_command(
     source: Annotated[

@@ -329,7 +329,90 @@ outside the manifest.
 
 It approves nothing. A grant names one exact universe, so a staged universe
 that differs from the reviewed one is reported as **not covered**, and a new
-grant is the owner's to issue.
+grant is the owner's to issue with `deployment-grant`, below.
+
+### Drafting the strategy grant for a staged universe (P1-T11)
+
+```bash
+stock-screener paper-ops deployment-grant --staging <staging-dir> --approved-by "<name>"            # plan only
+stock-screener paper-ops deployment-grant --staging <staging-dir> --approved-by "<name>" --confirm  # write it
+```
+
+A `STRATEGY_DEPLOYMENT_AUTHORIZATION_V2` grant names one exact universe
+fingerprint, and that fingerprint digests when the venue was read. So the
+reviewed grant `deployment-plan` copies never covers a staged universe, and
+`revise_deployment` refuses to bind one. This command drafts the grant for the
+universe in a staging directory (`paper_runtime/deployment_grant.py`). Running
+it with `--confirm` and the owner's name is the owner's approval; the command
+approves nothing on its own. It uses the grant contract unchanged.
+
+**What it reads.** The staging directory only. It reads no venue, no score
+store and nothing in the operations root, whose path it uses only to refuse a
+staging directory inside it.
+
+**What it verifies, before any write.**
+
+- `MANIFEST.json` is a `PAPER_DEPLOYMENT_STAGING_V1` manifest listing every
+  staging artefact at the path its reader reads. The only other row it accepts
+  is a grant an earlier draft superseded.
+- Every listed file exists inside the staging directory and matches its
+  SHA-256.
+- Every listed file has a non-empty fingerprint, and digests to it. Each
+  operator artefact is read by its own `read_*` function at that fingerprint.
+  The risk policy must be what the approved `paper_risk_policy_v2()` in this
+  build authors. The instrument mapping is rebuilt from its fields and
+  re-digested.
+- The strategy the staged grant names is the one this build produces over the
+  staged universe, through the production `resolve_strategy`.
+
+**The grant it drafts.**
+
+| Field | Value |
+| --- | --- |
+| `authorization_id` | `<strategy_version>_PAPER_GRANT_FOR_UNIVERSE_<first 16 hex of the universe fingerprint>` |
+| `strategy_id`, `strategy_version`, `strategy_fingerprint` | the strategy this build produces over the staged universe |
+| `deployment_universe_version`, `deployment_universe_fingerprint` | the staged universe's |
+| `environment`, `authorization_state` | `EXTERNAL_PAPER`, `IN_FORCE` |
+| `approved_by` | `--approved-by`, surrounding whitespace removed; required and non-empty |
+| `supersedes` | the fingerprint of the grant staging copied |
+| `code_commit`, `created_at` | the running build and the system clock |
+| `notes` | the SHA-256 of the manifest the grant was drafted from, the staging time and commit, and the grant superseded |
+
+**Without `--confirm`** it prints the grant as it would be written, and the
+files it would write. Nothing on disk changes.
+
+**What `--confirm` writes, all inside the staging directory, in this order.**
+
+1. `evidence/superseded_strategy_authorization.json`: the staged grant, byte for
+   byte. It is never overwritten: if the file exists, the command refuses.
+2. `runtime/strategy_authorization.json`: the drafted grant, through
+   `write_strategy_authorization`.
+3. `REVIEW.md`: the *Strategy authorisation* section says the grant covers the
+   staged universe, who approved it, and which grant it supersedes. The opening
+   line no longer says nothing is approved. The other sections are kept.
+4. `MANIFEST.json`, last: the `STRATEGY_AUTHORIZATION` row gets the new
+   SHA-256, fingerprint and binding field. A `SUPERSEDED_STRATEGY_AUTHORIZATION`
+   row is added for the kept grant. Nothing else in the manifest changes;
+   `approved` stays `false`.
+
+The manifest is written last, so a directory whose manifest verifies is one
+where every write landed. If the write stops part-way, the command and the
+install both refuse the directory; see
+[known limitations](state/known-limitations.md).
+
+`deployment-install --from <staging-dir>` then installs the drafted grant with
+the rest. Run again after success, the command prints `ALREADY COVERED` and
+changes nothing. That also holds for any staging whose staged grant already
+covers its universe.
+
+**What it refuses.**
+
+| Refusal code | When |
+| --- | --- |
+| `DEPLOYMENT_GRANT_REFUSED` | an empty `--approved-by`; a staging directory that is absent or inside the operations root; no readable staging manifest; no `REVIEW.md`; a kept superseded grant already where this one's would go; a path the write would follow outside the staging directory; a write that stopped part-way |
+| `DEPLOYMENT_STAGED_ARTEFACT_MISMATCH` | a listed file missing, outside the directory, or not matching its SHA-256; an empty or wrong fingerprint; an unknown or duplicated manifest row; a risk policy that is not the approved one; a strategy this build does not produce; a staging directory that changed between verification and write |
+
+A missing `--approved-by` is a usage error (exit 2) before anything is read.
 
 ### Installing a reviewed deployment (P1-T4)
 
