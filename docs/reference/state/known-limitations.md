@@ -53,6 +53,19 @@ runtime here. A bootstrap made under other capabilities is refused, not
 reinterpreted. The manifest itself is unsigned: it binds the files, and the
 owner's review binds the manifest.
 
+**`deployment-grant` rewrites the manifest it verified, and an interrupted
+write is not resumed (P1-T11).** The grant command updates `MANIFEST.json`, so
+after it runs the manifest's digest is no longer the one reviewed. The grant's
+`notes` record the SHA-256 of the manifest it was drafted from. Nothing compares
+that to the digest the orchestrator reviewed; the comparison is part of the
+review in P2-T3, not a check in code. The write is four local file writes, and
+the manifest is the last. If the write stops after the first, the superseded
+grant is already kept: this command refuses to overwrite it, and the install
+refuses the staged grant, which does not cover the universe. If it stops later,
+the grant no longer matches the manifest and both refuse. Either way the
+deployment is staged again. The refusal names what was written. Nothing is
+repaired in place.
+
 **`max_positions: NO CAP` is unrepresentable (P2.3.1F).** The owner approved it
 and `PORTFOLIO_RISK_ENGINE_V1_2` has no expression for it: the field is a plain
 `int` validated `>= 1`, while every other cap in the same dataclass uses `None`

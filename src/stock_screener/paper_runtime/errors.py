@@ -76,6 +76,11 @@ class Code:
             what to do with it.
         DEPLOYMENT_INSTALL_INTERRUPTED: A step of the install failed after its
             first write. The refusal names the state left behind.
+        DEPLOYMENT_GRANT_REFUSED: A strategy grant cannot be drafted for a
+            staging directory: no approver was named, the directory is absent,
+            inside the root or not a staging directory, a write target
+            resolves outside it, a superseded grant is already kept where this
+            one's would go, or the write stopped part-way.
     """
 
     RUNTIME_NOT_BOUND = "RUNTIME_NOT_BOUND"
@@ -138,6 +143,7 @@ class Code:
     DEPLOYMENT_RUNTIME_NOT_QUIESCENT = "DEPLOYMENT_RUNTIME_NOT_QUIESCENT"
     DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT = "DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT"
     DEPLOYMENT_INSTALL_INTERRUPTED = "DEPLOYMENT_INSTALL_INTERRUPTED"
+    DEPLOYMENT_GRANT_REFUSED = "DEPLOYMENT_GRANT_REFUSED"
 
 
 class RuntimeBindingError(RuntimeError):

@@ -54,11 +54,12 @@ done):
    security through the bound mapping and compared exactly, and an unreadable
    book or a missing mapping blocks.
 2. **No operator command installs the deployment.** The rebind and the six
-   artefact writers are tested but only callable from Python. **Half done:**
-   `paper-ops deployment-plan` stages a deployment for review without changing
-   anything (P1-T3, PR #39). Still missing: the command that drafts the strategy
-   grant for the staged universe (P1-T11), and the one that installs it and
-   moves the binding from V1 to V4 (P1-T4).
+   artefact writers are tested but only callable from Python. **Commands
+   built, not yet run on the real runtime:** `paper-ops deployment-plan` stages
+   a deployment for review without changing anything (P1-T3, PR #39);
+   `deployment-grant` drafts the owner's strategy grant for the staged universe
+   into the staging directory (P1-T11); `deployment-install` installs it and
+   moves the binding from V1 to V4 (P1-T4, PR #42). Running them is Phase 2.
 3. **The required-inputs gate passes on an empty list.** Production never gives
    the runtime its score date, so the presence and freshness checks see
    nothing. The strategy's own same-day check still refuses missing scores.

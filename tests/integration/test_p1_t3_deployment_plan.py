@@ -594,10 +594,15 @@ def test_no_run_path_module_imports_the_staging_command() -> None:
     runtime = Path(__file__).resolve().parents[2] / "src" / "stock_screener" / "paper_runtime"
     importers = []
     for path in sorted(runtime.glob("*.py")):
-        # The install (P1-T4) reads the staging layout's names to verify a
-        # staging directory. It is an operator command, not a run path, and its
-        # own guard pins that no run path imports it.
-        if path.name in {"deployment_plan.py", "deployment_install.py", "__init__.py"}:
+        # The install (P1-T4) and the grant (P1-T11) read the staging layout's
+        # names to verify a staging directory. Each is an operator command, not
+        # a run path, and each one's own guard pins that no run path imports it.
+        if path.name in {
+            "deployment_plan.py",
+            "deployment_install.py",
+            "deployment_grant.py",
+            "__init__.py",
+        }:
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("deployment_plan"):

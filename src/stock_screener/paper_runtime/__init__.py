@@ -80,6 +80,13 @@ from .deployment_capability import (
     DeploymentExecutionCapability,
     deployment_capability,
 )
+from .deployment_grant import (
+    SUPERSEDED_GRANT_ARTEFACT,
+    SUPERSEDED_GRANT_PATH,
+    DeploymentGrantDraft,
+    draft_grant,
+    write_grant,
+)
 from .deployment_install import (
     DEPLOYMENT_INSTALL_VERSION,
     INSTALL_ORDER,
@@ -245,6 +252,8 @@ __all__ = [
     "STRATEGY_REVISION_FIELDS",
     "STRATEGY_REVISION_VERSION",
     "SUBMISSION_AUTHORITY_VERSION",
+    "SUPERSEDED_GRANT_ARTEFACT",
+    "SUPERSEDED_GRANT_PATH",
     "SYMBOL_MAPPING_FILENAME",
     "V3_DEPLOYMENT_FIELDS",
     "V4_IDENTITY_FIELDS",
@@ -253,6 +262,7 @@ __all__ = [
     "DecisionStatus",
     "DeploymentExclusion",
     "DeploymentExecutionCapability",
+    "DeploymentGrantDraft",
     "DeploymentInstallPlan",
     "DeploymentUniverse",
     "EventStatus",
@@ -297,6 +307,7 @@ __all__ = [
     "composition_readiness",
     "deployable_strategy_versions",
     "deployment_capability",
+    "draft_grant",
     "event_vocabulary",
     "execution_timing_profile",
     "expire_pending_executions",
@@ -339,6 +350,7 @@ __all__ = [
     "write_account_identity",
     "write_deployment_capability",
     "write_deployment_universe",
+    "write_grant",
     "write_risk_policy",
     "write_strategy_authorization",
     "write_symbol_mapping",
