@@ -35,8 +35,8 @@ Add `stock-screener paper-ops deployment-grant --staging <dir> --approved-by "<n
 
 1. **Read the staging directory** P1-T3 wrote, and verify `MANIFEST.json`
    against every file it lists (SHA-256 and fingerprint) before anything else.
-   Refuse anything that does not verify. Refuse a staging directory whose
-   manifest says `installed: true`.
+   Refuse anything that does not verify. (Nothing marks a staging directory as
+   installed: P1-T4 writes nothing into it, so there is no such check.)
 2. **Build the grant** with the existing `StrategyDeploymentAuthorizationV2`:
    - the strategy the build produces for the staged universe (id, version,
      fingerprint);
@@ -79,9 +79,8 @@ Add `stock-screener paper-ops deployment-grant --staging <dir> --approved-by "<n
 3. The superseded grant is kept under `evidence/` and named in `supersedes`.
 4. Without `--confirm`, the staging directory is byte-identical before and
    after.
-5. A tampered staging file, a missing or empty `--approved-by`, an installed
-   staging directory and a staging directory inside the operations root are
-   each refused before any write.
+5. A tampered staging file, a missing or empty `--approved-by`, and a staging
+   directory inside the operations root are each refused before any write.
 6. Nothing in the command reads the venue, the score store or the runtime's
    books, and nothing writes outside the staging directory.
 7. `make check` passes.
