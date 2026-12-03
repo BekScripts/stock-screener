@@ -531,7 +531,7 @@ the real `paper-ops deployment-install`.
 | `test_a_failure_after_step_two_leaves_v4_and_a_runtime_composition_refuses` | the same, after the binding moved |
 | `test_the_same_install_run_again_finishes_from_where_it_stopped` | an interrupted install resumes to one V4 record |
 | `test_a_v1_root_already_holding_a_risk_policy_is_refused_and_left_untouched` | a held policy is the owner's to decide about, even an identical one |
-| `test_a_v4_runtime_holding_another_risk_policy_is_refused` | the unpinned risk policy is never mixed with a new V4 binding |
+| `test_a_v4_runtime_holding_another_risk_policy_is_refused` | a held risk policy is never mixed with a new V4 binding |
 | `test_nothing_in_the_install_can_arm_or_reach_a_host` | the command constructs no transport, adapter or arming grant |
 | `test_no_run_path_module_imports_the_install_command` | no scheduled run can reach the command that rebinds the runtime |
 
@@ -561,6 +561,32 @@ the real command.
 | `test_nothing_outside_the_staging_directory_changes` | every write lands in the staging directory |
 | `test_nothing_in_the_grant_command_can_read_the_venue_the_scores_or_the_books` | the command constructs no transport, opens no database and reads no binding or book |
 | `test_no_run_path_module_imports_the_grant_command` | no scheduled run can reach the command that writes an authority |
+
+P1-T12 (added 2026-12-03) pins the risk policy at composition in
+`tests/integration/test_p1_t12_pin_the_risk_policy.py`. Its V4 runtimes are
+built by the production chain: P1-T3 stages, P1-T11 grants and P1-T4 installs.
+`compose_operations` then runs over a scripted HTTP client.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_v4_policy_edited_by_one_limit_is_refused_at_composition` | a policy differing from the bound one by any single limit sizes nothing, including the loss controls `fingerprint_of(body())` omits |
+| `test_the_refusal_names_the_authored_and_the_bound_digests` | the refusal says which policy was found and which was bound |
+| `test_a_refused_composition_writes_nothing_to_the_runtime` | a refused composition leaves the root untouched |
+| `test_a_v4_runtime_with_the_bound_policy_composes` | the bound policy is accepted and is what sizes |
+| `test_the_authority_records_the_digest_it_recorded_before` | the submission authority's recorded digest is unchanged |
+| `test_the_installed_runtime_is_ready` | a P1-T4 install composes with nothing refused |
+| `test_a_v1_runtime_composes_with_any_authored_policy` | V1 stays unpinned by design |
+| `test_a_v1_binding_names_no_risk_policy_pin` | a binding naming no policy derives no pin |
+| `test_composition_readiness_reports_the_mismatched_policy` | readiness reports the mismatch in `detail` and `operator_inputs.refused` |
+| `test_operator_input_status_reports_the_mismatched_policy` | the input status reports a refused policy |
+| `test_operator_input_status_reports_a_mismatched_mapping_the_same_way` | the mapping is reported the same way |
+| `test_operator_input_status_reports_nothing_refused_for_the_bound_policy` | an installed runtime's status stays complete |
+| `test_operator_input_status_without_a_binding_still_reports_presence_only` | existing callers see the same status as before |
+| `test_the_binding_records_the_approvals_digest_not_the_files` | the binding's value is the approval's digest, so the pin must translate it |
+| `test_the_pin_is_the_approved_policys_engine_digest` | the pin is the engine digest of the bound approval, and a P1-T4 install's file matches it |
+| `test_a_binding_naming_a_policy_this_build_does_not_ship_is_refused` | a policy the build cannot resolve is refused, not trusted |
+| `test_under_the_earlier_approval_its_declared_substitute_is_read_from_the_file` | under `paper_risk_policy()`, only the declared-unrepresentable `max_positions` follows the file |
+| `test_under_the_earlier_approval_any_other_edited_limit_is_refused` | every other limit is still pinned under that approval |
 
 ### The gate
 

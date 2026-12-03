@@ -249,7 +249,9 @@ def compose_operations(
             proceeding unaudited, and there is no flag that disables auditing;
             `RUNTIME_SYMBOL_MAPPING_NOT_AUTHORED` or
             `RUNTIME_RISK_POLICY_NOT_AUTHORED` if an operator has not authored
-            the inputs the authority needs.
+            the inputs the authority needs; or
+            `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH` if an authored input,
+            the risk policy included, is not the one the binding pins.
     """
     from stock_screener.execution import fingerprint_of
     from stock_screener.execution.external import (
@@ -260,6 +262,7 @@ def compose_operations(
     from stock_screener.execution.external.request_audit import RequestAuditStore
     from stock_screener.strategies import require_authorization
 
+    from .deployment import bound_risk_policy_fingerprint
     from .environment import AlphaTraderPaperOperationsEnvironment
     from .operator_inputs import (
         read_account_identity,
@@ -309,7 +312,14 @@ def compose_operations(
     mapping = read_symbol_mapping(
         root, expected_fingerprint=str(getattr(binding, "symbol_mapping_fingerprint", "") or "")
     )
-    risk_policy = read_risk_policy(root)
+    # The risk policy is the only sizing authority, so it is pinned too: to the
+    # engine form of the approved policy the binding names, where it names one.
+    # The binding records the approval's digest, not the file's, so the pin is
+    # derived rather than read off the binding. A V1 binding names none and
+    # reads it unpinned, as it reads every artefact.
+    risk_policy = read_risk_policy(
+        root, expected_fingerprint=bound_risk_policy_fingerprint(binding, root=root)
+    )
     # The deployment authority, read from the binding rather than chosen here.
     # A binding that names a universe fingerprint gets exactly that universe or
     # the composition fails: the alternative — building the strategy without it
@@ -565,6 +575,9 @@ def composition_readiness(
 
     Returns:
         The readiness report, or one carrying the reason it could not be built.
+        A failed report's `operator_inputs` checks the binding's pins as well
+        as presence, so an artefact composition refused on a pin is listed in
+        its `refused`.
     """
     try:
         composition = compose_operations(
@@ -588,7 +601,7 @@ def composition_readiness(
             "composition_version": PRODUCTION_COMPOSITION_VERSION,
             "ready": False,
             "detail": f"{type(exc).__name__}: {exc}",
-            "operator_inputs": operator_input_status(root).as_json(),
+            "operator_inputs": operator_input_status(root, binding=binding).as_json(),
         }
     try:
         report = composition.readiness()

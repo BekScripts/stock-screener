@@ -470,8 +470,11 @@ and operator input status. It prints what the root holds in the same lines as
 `scripts/verify_operator_runtime.py`, followed by the active binding.
 
 **Why this order.** A V1 binding pins neither the risk policy nor the symbol
-mapping, and no binding version pins the risk policy at composition. If step 1
-fails, the runtime is V1 with no risk policy. If step 2 fails, it is V4 with no
+mapping. A V4 binding pins the risk policy at composition since P1-T12, to the
+approved policy it names
+([pinned at composition](#the-risk-policy-is-pinned-at-composition-p1-t12)),
+and the install still writes it last. If step 1 fails, the runtime is V1 with
+no risk policy. If step 2 fails, it is V4 with no
 risk policy. Composition refuses both with `RUNTIME_RISK_POLICY_NOT_AUTHORED`,
 and the refusal names which state the runtime is in. Running the same command
 again finishes from there.
@@ -759,6 +762,47 @@ risk's answer depends on the book and the policy at that instant and is not
 reconstructable from the decision alone. The `StrategyDecision` itself is never
 rewritten: making it look as though risk had selected fewer names would destroy
 the only evidence of what the strategy wanted.
+
+### The risk policy is pinned at composition (P1-T12)
+
+The risk policy is the only sizing authority. `compose_operations` reads
+`runtime/risk_policy.json` against the policy the active binding names, as it
+reads the symbol mapping, universe, capability, grant and account identity
+against theirs. A file that is not that policy is refused with
+`RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH`, and the message names the file's
+digest and the bound policy's digest. Nothing is substituted.
+
+The pin cannot compare the binding's field with the file directly. Three digests
+describe one policy:
+
+| Digest | Over | Used by |
+| --- | --- | --- |
+| `PaperRiskPolicy.fingerprint()` | the owner's approval: contract version, environment, engine version, authorisation, the limits as approved | the binding's `risk_policy_fingerprint`, and the staging manifest's `RISK_POLICY` row |
+| `RiskPolicy.fingerprint()` | the engine policy, every limit it applies, including the drawdown ladder, volatility ceiling, ADV fractions and correlation controls | the pin |
+| `fingerprint_of(RiskPolicy.body())` | the engine policy without those loss controls | what the submission authority records in its transformations; not used by the pin |
+
+The file holds the engine policy and none of the approval's own fields, so the
+binding's value cannot be recomputed from it. `bound_risk_policy_fingerprint`
+(`paper_runtime/deployment.py`) finds the approval by that value among the
+approved policies this build ships, `paper_risk_policy_v2()` and
+`paper_risk_policy()`. The file must then digest to that approval's engine form
+on `RiskPolicy.fingerprint()`. A binding that names any other policy is refused
+with the same code: nothing can show the file is the one it names.
+
+- **A V1 binding** names no risk policy and reads the file unpinned, as it reads
+  every artefact.
+- **`paper_risk_policy_v2()`**, the policy `deployment-install` binds, declares
+  no field unrepresentable, so its pin covers every limit.
+- **`paper_risk_policy()`**, the earlier approval, declares `max_positions`
+  unrepresentable. Its engine could not hold the owner's NO CAP, so an operator
+  states a substitute, and no binding records it. That one field is read from
+  the file. Every other limit is pinned.
+
+`composition_readiness` reports the refusal as `ready: false` with the code in
+`detail`. Its `operator_inputs` block lists the artefact in `refused`. Given a
+binding, `operator_input_status` reads every present artefact that binding pins
+at its pin, the risk policy and the symbol mapping alike, and lists each one
+refused. Without a binding it reports presence only, as before.
 
 ### Two timing differences from the research convention
 

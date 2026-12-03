@@ -29,7 +29,10 @@ policy, and the plausible-looking number is the one that gets used.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 __all__ = [
     "INSTRUMENT_MAPPING_VERSION",
@@ -49,6 +52,7 @@ __all__ = [
     "RebindPlan",
     "RiskPolicyCandidate",
     "Routability",
+    "bound_risk_policy_fingerprint",
     "mapping_from_evidence",
     "paper_risk_policy",
     "paper_risk_policy_v2",
@@ -1437,3 +1441,62 @@ def paper_risk_policy() -> PaperRiskPolicy:
         authorized_for_live=False,
         unrepresentable=("max_positions",),
     )
+
+
+def bound_risk_policy_fingerprint(binding: Any, *, root: Path) -> str:
+    """The engine digest the authored risk policy must have under a binding.
+
+    A binding records `risk_policy_fingerprint` as `PaperRiskPolicy.fingerprint()`:
+    a digest over the owner's approval, its contract version, environment,
+    engine version, authorisation and the limits as approved. The file the
+    runtime sizes from holds the engine `RiskPolicy` that approval builds and
+    none of the approval's own fields, so the bound value cannot be recomputed
+    from the file. It does not need to be. The approval is found by that digest
+    among the approved policies this build ships, and its engine form is what
+    the file must digest to, on `RiskPolicy.fingerprint()`, the one digest that
+    covers every limit the engine applies. `fingerprint_of(policy.body())`,
+    which the submission authority records, leaves out the drawdown ladder, the
+    volatility ceiling, both ADV fractions and the correlation controls, and is
+    not used here.
+
+    A field the approval itself declares unrepresentable is taken from the file.
+    The engine cannot hold the owner's value, so the operator states a
+    substitute, and no binding records it. `paper_risk_policy_v2()`, the policy
+    the deployment install binds, declares none, so its pin covers every field.
+    Only the earlier `paper_risk_policy()` declares one, `max_positions`.
+
+    Args:
+        binding: The active runtime binding.
+        root: The operations root, read only when the approval declares a
+            field unrepresentable.
+
+    Returns:
+        The engine digest. Empty for a binding that names no risk policy: a V1
+        binding names none and reads every artefact unpinned.
+
+    Raises:
+        RuntimeBindingError: `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH` when
+            the binding names a policy this build does not ship, so nothing can
+            show the file is the one it names; or what `read_risk_policy` raises
+            when a substitute has to be read from an absent or invalid file.
+    """
+    from .errors import Code, RuntimeBindingError
+    from .operator_inputs import read_risk_policy
+
+    named = str(getattr(binding, "risk_policy_fingerprint", "") or "")
+    if not named:
+        return ""
+    shipped = (paper_risk_policy_v2(), paper_risk_policy())
+    approved = next((row for row in shipped if row.fingerprint() == named), None)
+    if approved is None:
+        raise RuntimeBindingError(
+            Code.RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH,
+            f"the active runtime binding names risk policy {named[:16]}…, which is not "
+            "an approved paper policy this build ships. Nothing can show the authored "
+            "policy is the one it names, so none is accepted and nothing is substituted",
+        )
+    substitutes: dict[str, Any] = {}
+    if approved.unrepresentable:
+        authored = read_risk_policy(root)
+        substitutes = {name: getattr(authored, name) for name in approved.unrepresentable}
+    return str(approved.engine_policy(**substitutes).fingerprint())
