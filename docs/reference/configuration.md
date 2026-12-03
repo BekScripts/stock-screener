@@ -130,6 +130,12 @@ see [ADR-0008](../adr/0008-broad-scan-on-free-data-metered-enrichment-last.md).
 
 Rate limits and server errors are retried; rejected credentials are not.
 
+## Paper broker
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ALPACA_PAPER_REQUESTS_PER_MINUTE` | int, 1 to 200 | `180` | The most requests the paper transport sends in any rolling minute, order submissions and reads alike. Alpaca allows an account 200 and answers 429 above it. The venue's own `X-Ratelimit-Remaining` is honoured as well. See [paper operations](paper-operations.md#pacing-venue-requests-p1-t13). |
+
 ## Ingestion
 
 | Variable | Type | Default | Description |

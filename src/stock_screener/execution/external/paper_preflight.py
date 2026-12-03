@@ -268,6 +268,7 @@ class AlpacaPaperPreflightRun:
         operations_run_id: str = "",
         account_binding_fingerprint: str = "",
         client: Any = None,
+        pacer: Any = None,
     ) -> AlpacaPaperPreflightRun:
         """Build a run from typed configuration.
 
@@ -282,6 +283,8 @@ class AlpacaPaperPreflightRun:
             operations_run_id: The operational run, for audit provenance.
             account_binding_fingerprint: Which account, as a fingerprint.
             client: A pre-built HTTP client, the composition root's test seam.
+            pacer: A pre-built `RequestPacer`, the seam beside `client` for a
+                test clock. Built from the settings' budget when omitted.
 
         Returns:
             The run.
@@ -301,6 +304,7 @@ class AlpacaPaperPreflightRun:
             operations_run_id=operations_run_id,
             account_binding_fingerprint=account_binding_fingerprint,
             client=client,
+            pacer=pacer,
         )
         if not settings.alpaca_paper_account_id:
             raise ExecutionError(

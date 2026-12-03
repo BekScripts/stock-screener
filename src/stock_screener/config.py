@@ -243,6 +243,19 @@ class Settings(BaseSettings):
             "purpose."
         ),
     )
+    alpaca_paper_requests_per_minute: int = Field(
+        default=180,
+        ge=1,
+        le=200,
+        description=(
+            "The most requests the paper transport sends in any rolling minute: "
+            "order submissions, order reads, account and positions alike. "
+            "Alpaca allows an account 200, and a request over that is answered "
+            "429, which on an order submission leaves the order's fate unknown. "
+            "The default leaves room for anything else on the account. The "
+            "venue's own `X-Ratelimit-Remaining` is honoured beside it."
+        ),
+    )
     alpaca_data_base_url: str = "https://data.alpaca.markets"
     alpaca_feed: Literal["iex", "sip"] = Field(
         default="iex",
