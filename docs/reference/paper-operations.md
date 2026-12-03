@@ -809,6 +809,21 @@ order, as before.
 At the default budget, an execution run of about 183 orders and the reads
 around it takes a few minutes.
 
+**A batch the window cannot send is refused whole.**
+- **The rule:** each order is one submission. At the budget, the execution
+  window has room for `budget × minutes left before it closes` orders.
+- **The check:** `RuntimeSubmissionAuthority` compares the sized plan with that
+  room immediately after planning, before the plan is authorised, journaled or
+  sent.
+- **The refusal:** a plan with more orders is refused as
+  `BATCH_EXCEEDS_EXECUTION_WINDOW`, and no order is sent. A batch sent in part
+  would leave the rest unplaced, with no later run to send them, because a
+  missed slot is never backfilled.
+- **Not counted:** the reads around the batch. Settlement after it need not
+  finish inside the window.
+- **Where the figures come from:** composition gives the authority the
+  transport pacer's budget and the slot's `window_closes_at`.
+
 ### Decision and execution are different events
 
 `PAPER_OPERATIONS_SCHEDULE_V1_1` adds purpose-tagged slots beside V1 rather than

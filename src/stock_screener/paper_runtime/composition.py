@@ -409,6 +409,10 @@ def compose_operations(
         deployment_universe=universe,
         deployment_capability=capability,
         session_timezone=str(getattr(schedule, "timezone", "") or ""),
+        # The pace the transport will actually send at, and when this slot
+        # stops accepting a start: together, how many orders the window holds.
+        request_budget_per_minute=_request_budget(run.transport),
+        window_closes_at=_window_closes_at(slot),
     )
     # The same authority settles what earlier runs left at the venue. The
     # coordinator asks the environment to do that before every run's gates, so
@@ -447,6 +451,20 @@ def compose_operations(
         calendar=calendar,
         _closers=[run.close],
     )
+
+
+def _request_budget(transport: Any) -> int | None:
+    """The requests a minute the transport's pacer sends, or None without a pacer."""
+    pacer = getattr(transport, "pacer", None)
+    if pacer is None:
+        return None
+    return int(pacer.requests_per_minute)
+
+
+def _window_closes_at(slot: Any) -> Any:
+    """When the slot's window closes, or None for a slot that declares none."""
+    closes = getattr(slot, "window_closes_at", None)
+    return closes() if callable(closes) else None
 
 
 def _resolve_marks(

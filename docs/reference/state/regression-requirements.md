@@ -666,6 +666,14 @@ transport over a scripted venue, with a pacer on a fake clock.
 venue that answers 429 above 200 requests a minute. It asserts no 429, no
 unresolved submission, and all 200 fills settled. It is marked `slow`.
 
+The refusal of a batch the window cannot send sits beside it, in the same
+section:
+
+| Test | Protects |
+| --- | --- |
+| `test_a_batch_the_window_cannot_send_is_refused_before_any_order` | three orders at one request a minute, one minute before the close: `BATCH_EXCEEDS_EXECUTION_WINDOW`, no order sent, the book unchanged |
+| `test_the_same_batch_at_the_start_of_the_window_is_sent` | the same batch and budget at 09:35 has room and is sent |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

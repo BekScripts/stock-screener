@@ -73,6 +73,16 @@ venue's own `X-Ratelimit-Remaining`, read from every response: at
 `VENUE_REMAINING_FLOOR` or below, nothing more is sent until its reset. A burst
 that exhausts the account before any response reports it is not prevented.
 
+**The window check counts order submissions only (P1-T13).** A plan is refused
+as `BATCH_EXCEEDS_EXECUTION_WINDOW` when it has more orders than the budget can
+send in the minutes left in the execution window. The reads before the batch
+come out of the same budget and are not subtracted. So a plan within a few
+orders of the limit can pass the check and send its last orders just after the
+window closes. At the default budget and a 09:35 start, the window has room for
+4,500 orders, against about 183. The refusal is a `RuntimeBindingError`, like
+the authority's other refusals before any order is sent, and is handled where
+they are.
+
 **Admitting a batch's fills replays the book once per fill (P1-T13 found it).**
 Settlement admits each fill through the accounting store, which replays the
 whole ledger and checks every invariant on each admission. So a batch's

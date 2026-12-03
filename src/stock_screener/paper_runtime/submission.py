@@ -100,6 +100,11 @@ class RuntimeSubmissionAuthority:
             same in the book.
         session_timezone: The exchange timezone, for naming the session an
             expired order lived in. Empty uses the order's own timestamp.
+        request_budget_per_minute: How many requests the transport's pacer
+            sends in a minute. With `window_closes_at`, it decides whether a
+            plan's orders can all be sent before the window closes. `None`
+            checks nothing.
+        window_closes_at: When the execution slot's window closes.
         transformation: Filled in once risk has spoken.
         submitted: How many orders reached the venue.
     """
@@ -116,8 +121,54 @@ class RuntimeSubmissionAuthority:
     deployment_universe: Any = None
     deployment_capability: Any = None
     session_timezone: str = ""
+    request_budget_per_minute: int | None = None
+    window_closes_at: datetime | None = None
     transformation: RiskTransformation | None = field(default=None, init=False)
     submitted: int = field(default=0, init=False)
+
+    def _require_batch_fits_window(self, *, plan: Any, now: str) -> None:
+        """Refuse a plan whose orders cannot all be sent before the window closes.
+
+        Each order is one submission, and the pacer sends no more than the
+        budget a minute. So the window has room for the budget times the
+        minutes left in it. A plan with more orders than that would be sent in
+        part, and the rest would never go: refused whole instead, before
+        anything is authorised or sent. The reads around the batch are not
+        counted, since the settlement after it need not finish inside the
+        window.
+
+        Args:
+            plan: The sized plan.
+            now: The run's time, ISO 8601 with offset.
+
+        Raises:
+            RuntimeBindingError: `BATCH_EXCEEDS_EXECUTION_WINDOW` if the plan
+                has more orders than the window has room for, or if the run's
+                time cannot be read to tell.
+        """
+        if self.request_budget_per_minute is None or self.window_closes_at is None:
+            return
+        orders = len(plan.orders)
+        if orders == 0:
+            return
+        try:
+            seconds_left = (self.window_closes_at - datetime.fromisoformat(now)).total_seconds()
+        except (TypeError, ValueError) as exc:
+            raise RuntimeBindingError(
+                Code.BATCH_EXCEEDS_EXECUTION_WINDOW,
+                f"the run's time {now!r} cannot be compared with the window's close, so "
+                f"whether {orders} order(s) fit in it is unknown. None is sent",
+            ) from exc
+        room = self.request_budget_per_minute * max(seconds_left, 0.0) / 60.0
+        if orders > room:
+            raise RuntimeBindingError(
+                Code.BATCH_EXCEEDS_EXECUTION_WINDOW,
+                f"the plan has {orders} order(s), and at {self.request_budget_per_minute} "
+                f"requests a minute the {max(seconds_left, 0.0):.0f} second(s) left before "
+                f"the execution window closes at {self.window_closes_at.isoformat()} have "
+                "room for fewer. None is sent: a batch sent in part would leave the rest "
+                "unplaced with nothing to send them",
+            )
 
     def _require_deployable(self, intents: Any) -> None:
         """Refuse any positive intent for an identity outside the deployment.
@@ -190,7 +241,9 @@ class RuntimeSubmissionAuthority:
                 policy; `RISK_OUTPUT_EXCEEDS_STRATEGY_AUTHORITY` if risk
                 granted exposure the strategy never requested;
                 `STATE_DRIFT_SINCE_APPROVAL` if the book moved between the plan
-                and the submission. Each refuses before any order is sent.
+                and the submission; `BATCH_EXCEEDS_EXECUTION_WINDOW` if the
+                request budget cannot send every order before the window
+                closes. Each refuses before any order is sent.
         """
         from stock_screener.portfolio_risk import evaluate
 
@@ -290,6 +343,10 @@ class RuntimeSubmissionAuthority:
             now=now,
             strategy_id=decision.strategy_id,
         )
+
+        # Before the plan is authorised: a batch the window cannot carry is
+        # refused whole, never sent in part.
+        self._require_batch_fits_window(plan=plan, now=now)
 
         self._record_plan_authorized(plan=plan, decision=decision, approved=approved, run_id=run_id)
 

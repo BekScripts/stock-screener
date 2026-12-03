@@ -1703,3 +1703,66 @@ def test_a_batch_of_200_is_sent_and_settled_without_a_429(
     assert result["positions_compared"] == PACED_BATCH
     assert result["journal_comparison"] == "RECONCILED"
     assert clock.now > 60.0, "the batch was paced across more than one minute"
+
+
+#: 09:59 New York on the execution session: one minute before its window closes.
+LAST_MINUTE = "2026-11-02T14:59:00+00:00"
+
+
+def one_a_minute(clock: PacingClock) -> Any:
+    """A pacer allowing one request a minute, on `clock`."""
+    from stock_screener.execution.external import RequestPacer
+
+    return RequestPacer(
+        requests_per_minute=1, clock=clock.monotonic, wall_clock=clock.time, sleep=clock.sleep
+    )
+
+
+def test_a_batch_the_window_cannot_send_is_refused_before_any_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # Three orders, one request a minute, one minute left: room for one order.
+    from stock_screener.paper_runtime import Code, RuntimeBindingError, StrategyDecisionStore
+
+    runtime = paper_cycle_runtime
+    venue = CycleVenue(pacer=one_a_minute(PacingClock()))
+    author_operator_inputs(runtime.root)
+    store_cross_section(session, score_date=DECISION_SESSION)
+    run_slot(runtime, venue=venue, db=session, now=DECISION_NOW)
+    decision = StrategyDecisionStore(runtime.root).require("2026-10-30").decision
+    _store, before = ledger_of(runtime)
+
+    composition = compose_slot(runtime, venue=venue, db=session, now=LAST_MINUTE)
+    try:
+        with pytest.raises(RuntimeBindingError, match="room for fewer") as refusal:
+            composition.submit(
+                decision=decision,
+                gate=_PermitAll(),
+                account=runtime.account,
+                run_id="a-late-execution",
+                now=LAST_MINUTE,
+                binding=runtime.binding,
+                mode=OperationsMode.EXTERNAL_PAPER,
+            )
+    finally:
+        composition.close()
+
+    _store, after = ledger_of(runtime)
+    assert refusal.value.code == Code.BATCH_EXCEEDS_EXECUTION_WINDOW
+    assert venue.mutations == []
+    assert after.head_hash == before.head_hash
+
+
+def test_the_same_batch_at_the_start_of_the_window_is_sent(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # The same three orders and the same budget at 09:35: 25 minutes, room for 25.
+    runtime = paper_cycle_runtime
+    venue = CycleVenue(pacer=one_a_minute(PacingClock()))
+    author_operator_inputs(runtime.root)
+    store_cross_section(session, score_date=DECISION_SESSION)
+    run_slot(runtime, venue=venue, db=session, now=DECISION_NOW)
+
+    run_slot(runtime, venue=venue, db=session, now=EXECUTION_NOW)
+
+    assert len([call for call in venue.mutations if call["path"] == "/v2/orders"]) == 3
