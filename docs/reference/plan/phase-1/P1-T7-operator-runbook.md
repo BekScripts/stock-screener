@@ -46,6 +46,19 @@ and from the project state page. It covers:
    - re-run a decision.
 7. **Who decides what:** the owner and orchestrator roles from the
    [task protocol](../protocol.md).
+8. **The machine:** it runs on the Linux mini PC (P2-T1) under the `systemd`
+   timers from P1-T6. Say how to check the timers and the tick logs, what an
+   alert means, and what to do after a power cut or a reboot.
+9. **The forward test's manual steps.** The prospective capture commands have
+   stages but no clock times (`docs/reference/prospective-capture.md`,
+   `prospective-runner.md`), so the tick does not run them. Give the exact
+   commands and the order for the **2026-12-31 forward-test decision** and its
+   execution packet, and when each must run relative to the 16:00 decision and
+   the 09:35 open. Take every time and rule from those docs. If they do not fix
+   a time, say so in the runbook and in your report rather than choosing one.
+10. **The calendar's end.** The operational calendar ends 2027-03-31, after
+    which every tick fails `CALENDAR_EXHAUSTED`. Say so, and what the owner will
+    see.
 
 ## Where to look
 

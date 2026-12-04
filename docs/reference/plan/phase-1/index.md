@@ -32,8 +32,9 @@ status.
 - [P1-T11 — Draft the strategy grant for a staged universe](P1-T11-draft-the-deployment-grant.md)
 - [P1-T12 — Pin the risk policy at composition](P1-T12-pin-the-risk-policy.md)
 - [P1-T13 — Pace venue requests under the account rate limit](P1-T13-pace-venue-requests.md)
+- [P1-T14 — `run-due` finds its slots on the operational calendar](P1-T14-run-due-on-the-operational-calendar.md)
 - [P1-T5 — Record orders and fills durably; compare the journal](P1-T5-durable-order-record.md)
 - [P1-T6 — A scheduler kit for the Linux operations machine](P1-T6-scheduler-kit.md)
 - [P1-T7 — The operator runbook](P1-T7-operator-runbook.md)
 
-**Done when** all thirteen are merged and `make check` passes on `main`.
+**Done when** all fourteen are merged and `make check` passes on `main`.
