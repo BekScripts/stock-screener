@@ -78,6 +78,16 @@ about 183 orders at once. Every venue request is now paced under 180 a minute
 and the venue's own reported count, and reads back off before a retry. A batch
 the execution window cannot send at that pace is refused before any order.
 
+**Found on 2026-12-04, not fixed: `run-due` cannot find most of its slots.** It
+builds its schedule over the stored benchmark bars up to today, not over the
+forward operational calendar. Until today's bar is stored, no slot opens at all,
+so the 2027-01-04 execution would be missed. The 12:00 observation never opens.
+And once today's bar is stored, any session looks like a month end, so a 16:00
+decision would open mid-month. The scheduler kit for the mini PC is built and
+tested but not installed (P1-T6). Its tick reads the operational calendar,
+never asks for a mid-month decision, and reports a `run-due` that ran no slot
+as a failure. The fix needs its own task.
+
 **Found in review on 2026-12-02, both fixed the same day:**
 
 - **Fills.** The runtime read fills once, straight after submitting, and
