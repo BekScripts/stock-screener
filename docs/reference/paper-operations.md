@@ -119,6 +119,18 @@ Sessions come from `ExecutionCalendar`: never `date + 1`, never a weekday guess,
 never a hard-coded holiday. A Friday slot's successor is Monday, and arithmetic
 would schedule a run against a closed market.
 
+`paper-ops run-due`, `runtime-status` and `runtime-smoke` read the declared
+operational calendar (`US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1`, in
+`paper_runtime/operational_calendar.py`), the same one the scheduler tick and
+soak V2 read (P1-T14). They never read stored benchmark bars, which end
+wherever ingestion stopped: over bars, today is not a session until its bar is
+stored, and once it is, today is the last session of its month. The bars still
+matter for data. A decision reads its session's stored scores.
+
+An instant whose New York date is after the calendar's last session is refused
+as `CALENDAR_EXHAUSTED`. It is never reported as "nothing due", because past
+the last session nothing can say whether a day is a session.
+
 ### Run identity
 
 `DERIVED_OPERATIONS_RUN_ID_SHA256_V1`. The run id is a digest of the slot's
@@ -498,6 +510,11 @@ lineage, which calendar, which schedule. The control plane is reusable; a
 runtime is not, and a run that opened the wrong book would reconcile valid
 records belonging to something else against the right venue. So the binding is
 explicit and checked, and a mismatch fails closed.
+
+The binding's `calendar_fingerprint` and `schedule_fingerprint` are bootstrap
+evidence, not checks. `bootstrap-runtime` records the benchmark calendar it
+read that day, and a rebind carries both values forward unchanged. Nothing
+compares either with the calendar or schedule a run uses.
 
 ### Reconciling the book to the venue by security
 

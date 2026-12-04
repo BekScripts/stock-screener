@@ -184,8 +184,8 @@ def run_due_command(
     """Invoke the real `paper-ops run-due` at the decision slot.
 
     Replaced: the settings (so nothing reads `.env`), the calendar and schedule
-    (they come from stored benchmark prices a temp database lacks), the score
-    reader, the clock, and the composition's HTTP client. The command, the
+    (pinned to the fixture's, which `presence_check` composes over too), the
+    score reader, the clock, and the composition's HTTP client. The command, the
     composition root, the coordinator and the planner are the production ones.
     """
     from typer.testing import CliRunner

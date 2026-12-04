@@ -357,10 +357,10 @@ def drive_runtime_status(
 ) -> Any:
     """Invoke the real `paper-ops runtime-status` against a temporary root.
 
-    The market calendar is stubbed to the fixture's. It comes from stored
-    benchmark prices, which a temp database has none of — and it is not what
-    these tests are about. Nothing else is substituted: the command resolves
-    the binding, the strategy and the artefacts itself.
+    The market calendar is pinned to the fixture's; it is not what these tests
+    are about (P1-T14's tests drive the command over the real operational
+    calendar). Nothing else is substituted: the command resolves the binding,
+    the strategy and the artefacts itself.
     """
     from typer.testing import CliRunner
 

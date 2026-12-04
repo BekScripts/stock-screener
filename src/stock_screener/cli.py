@@ -9293,8 +9293,26 @@ def _runtime_schedule(calendar: Any) -> Any:
     )
 
 
-def _runtime_calendar(settings: Any, *, days: int = 400) -> Any:
+def _runtime_calendar() -> Any:
+    """The calendar every scheduled paper-operations command runs over.
+
+    The declared, forward operational calendar: the one the scheduler tick,
+    soak V2 and the prospective protocol use. Never stored benchmark bars, which
+    end wherever ingestion stopped. Over bars, today is not a session until its
+    bar is stored, so nothing opens; and once it is stored, today is the last
+    session of its month, so 16:00 opens a mid-month decision.
+    """
+    from stock_screener.paper_runtime.operational_calendar import operational_calendar
+
+    return operational_calendar()
+
+
+def _benchmark_calendar(settings: Any, *, days: int = 400) -> Any:
     """Build the market calendar from stored benchmark sessions.
+
+    Used only by `bootstrap-runtime`, which records this calendar's fingerprint
+    in the origin binding of a new runtime. Nothing compares that fingerprint
+    with the calendar a run uses; scheduled commands read `_runtime_calendar`.
 
     Raises:
         typer.Exit: If no sessions are stored. Month ends are read from a
@@ -9415,7 +9433,7 @@ def paper_ops_bootstrap_runtime_command(
     typer.echo(f"       mutating reqs   : {report.mutating_requests}")
 
     typer.echo("  2/3  building the calendar and schedule")
-    calendar = _runtime_calendar(settings)
+    calendar = _benchmark_calendar(settings)
     schedule = _runtime_schedule(calendar)
 
     typer.echo("  3/3  opening the book")
@@ -9492,6 +9510,7 @@ def paper_ops_run_due_command(
         active_binding,
         expire_pending_executions,
     )
+    from stock_screener.paper_runtime.operational_calendar import require_calendar_covers
     from stock_screener.strategies import StrategyError
 
     settings = _bootstrap()
@@ -9515,8 +9534,15 @@ def paper_ops_run_due_command(
     # from the clock the coordinator is handed, so the two cannot disagree.
     clock = SystemClock()
     now = clock.iso()
-    calendar = _runtime_calendar(settings)
+    calendar = _runtime_calendar()
     schedule = _runtime_schedule(calendar)
+    try:
+        # Past the calendar's end, "no slot is due" would be a guess: refused
+        # by name instead, before anything is expired or considered.
+        require_calendar_covers(calendar, now)
+    except RuntimeBindingError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
 
     # Expire first. A pending decision whose window closed is still marked
     # executable, and considering a slot before expiring it is how a late fill
@@ -9868,9 +9894,8 @@ def paper_ops_runtime_status_command() -> None:
     Local reads only: no network request, no credential, no account number. The
     account appears as a fingerprint, as it does everywhere else.
     """
-    from datetime import UTC, datetime
-
     from stock_screener.execution import ExecutionStore, fingerprint_of
+    from stock_screener.paper_operations import SystemClock
     from stock_screener.paper_runtime import (
         AUDIT_DIRECTORY,
         RuntimeBindingError,
@@ -9881,6 +9906,7 @@ def paper_ops_runtime_status_command() -> None:
         operator_input_status,
     )
     from stock_screener.paper_runtime.binding import RUNTIME_DIRECTORY
+    from stock_screener.paper_runtime.operational_calendar import require_calendar_covers
     from stock_screener.paper_runtime.profiles import (
         execution_timing_profile,
         score_availability_profile,
@@ -9996,15 +10022,17 @@ def paper_ops_runtime_status_command() -> None:
 
     typer.echo("")
     typer.echo("  NEXT SLOTS")
+    # The calendar and schedule `run-due` uses, so these are the slots it finds.
+    calendar = _runtime_calendar()
+    now = SystemClock().iso()
+    typer.echo(f"    {'calendar':26}: {calendar.name}, last session {calendar.sessions[-1]}")
     try:
-        settings = get_settings()
-        calendar = _runtime_calendar(settings)
-        for line in next_slots(
-            schedule=_runtime_schedule(calendar), now=datetime.now(UTC).isoformat()
-        ):
+        require_calendar_covers(calendar, now)
+    except RuntimeBindingError as exc:
+        typer.echo(f"    {exc}")
+    else:
+        for line in next_slots(schedule=_runtime_schedule(calendar), now=now):
             typer.echo(f"    {line}")
-    except typer.Exit:
-        typer.echo("    unavailable: no stored benchmark calendar")
 
     typer.echo("")
     typer.echo("  SUBMISSION READINESS")
@@ -10143,8 +10171,6 @@ def paper_ops_runtime_smoke_command() -> None:
         run.close()
 
     typer.echo("  4/5  score authority")
-    from datetime import date as _date
-
     from data_access import ScoreSnapshotRepository
     from domain import CURRENT_SCORE_VERSION
 
@@ -10167,15 +10193,28 @@ def paper_ops_runtime_smoke_command() -> None:
         typer.echo(f"       input fingerprint          : {bundle.fingerprint()[:16]}…")
 
     typer.echo("  5/5  strategy, for today")
-    today = _date.fromisoformat(now[:10])
+    # Today in New York, the session `run-due` would place this instant in. A
+    # UTC date is tomorrow's from 19:00 or 20:00 New York onwards.
+    from zoneinfo import ZoneInfo
+
+    from stock_screener.paper_runtime.operational_calendar import (
+        SESSION_TIMEZONE,
+        require_calendar_covers,
+    )
+    from stock_screener.strategies import is_decision_session
+
+    today = datetime.fromisoformat(now).astimezone(ZoneInfo(SESSION_TIMEZONE)).date()
     typer.echo(f"       session                    : {today.isoformat()}")
     typer.echo(f"       strategy                   : {strategy.strategy_version}")
     matches = strategy.fingerprint() == binding.strategy_fingerprint
     typer.echo(f"       fingerprint matches binding: {matches}")
+    calendar = _runtime_calendar()
+    typer.echo(f"       calendar                   : {calendar.name}")
     try:
-        calendar = _runtime_calendar(settings)
-        from stock_screener.strategies import is_decision_session
-
+        require_calendar_covers(calendar, now)
+    except RuntimeBindingError as exc:
+        typer.echo(f"       decision session           : unknown — {exc}")
+    else:
         is_decision = is_decision_session(today.isoformat(), calendar=calendar)
         typer.echo(f"       decision session           : {is_decision}")
         if not is_decision:
@@ -10183,8 +10222,6 @@ def paper_ops_runtime_smoke_command() -> None:
                 "       outcome                    : NO_STRATEGY_DECISION_DUE — "
                 "a successful no-action result"
             )
-    except typer.Exit:
-        typer.echo("       calendar                   : no stored benchmark sessions")
 
     typer.echo("")
     typer.echo(f"  score availability profile : {score_availability_profile()['version']}")

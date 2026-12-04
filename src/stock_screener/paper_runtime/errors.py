@@ -55,6 +55,8 @@ class Code:
         BATCH_EXCEEDS_EXECUTION_WINDOW: The plan has more orders than the
             request budget can send before the execution window closes, so
             none of them is sent.
+        CALENDAR_EXHAUSTED: The instant is after the operational calendar's
+            last declared session, so no slot can be placed in it.
         DEPLOYMENT_STAGING_REFUSED: A deployment could not be staged where it
             was asked to be, or from the evidence available.
         DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH: A reviewed artefact does not
@@ -137,6 +139,7 @@ class Code:
     FILL_ADMISSION_REFUSED = "FILL_ADMISSION_REFUSED"
     FILLS_AWAITING_SETTLEMENT = "FILLS_AWAITING_SETTLEMENT"
     BATCH_EXCEEDS_EXECUTION_WINDOW = "BATCH_EXCEEDS_EXECUTION_WINDOW"
+    CALENDAR_EXHAUSTED = "CALENDAR_EXHAUSTED"
     DEPLOYMENT_STAGING_REFUSED = "DEPLOYMENT_STAGING_REFUSED"
     DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH = "DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH"
     DEPLOYMENT_VENUE_UNREADABLE = "DEPLOYMENT_VENUE_UNREADABLE"

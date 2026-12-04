@@ -39,6 +39,7 @@ __all__ = [
     "OperationalSession",
     "operational_calendar",
     "operational_sessions",
+    "require_calendar_covers",
     "session_calendar",
 ]
 
@@ -215,3 +216,33 @@ def calendar_fingerprint() -> str:
     from stock_screener.execution import fingerprint_of
 
     return fingerprint_of(calendar_body())
+
+
+def require_calendar_covers(calendar: ExecutionCalendar, now: str) -> None:
+    """Refuse an instant whose New York date is after a calendar's last session.
+
+    Past the last declared session nothing can say whether a day is a session,
+    a holiday or a month end. Reporting "nothing due" there would let a
+    scheduler do nothing, quietly, until somebody noticed.
+
+    Args:
+        calendar: The calendar the schedule runs over.
+        now: The operational instant, ISO-8601 with an offset.
+
+    Raises:
+        RuntimeBindingError: `CALENDAR_EXHAUSTED` when the instant's date in
+            `SESSION_TIMEZONE` is later than the calendar's last session.
+    """
+    from stock_screener.paper_operations.clock import parse_instant
+
+    from .errors import Code, RuntimeBindingError
+
+    today = parse_instant(now).astimezone(ZoneInfo(SESSION_TIMEZONE)).date().isoformat()
+    last = calendar.sessions[-1]
+    if today > last:
+        raise RuntimeBindingError(
+            Code.CALENDAR_EXHAUSTED,
+            f"calendar {calendar.name!r} ends at {last}, so {today} "
+            "cannot be placed as a session, a holiday or a month end. Nothing is "
+            "run; extend the calendar",
+        )
