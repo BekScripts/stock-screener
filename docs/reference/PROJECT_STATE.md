@@ -93,7 +93,8 @@ the execution window cannot send at that pace is refused before any order.
 A strategy refusal now ends a run as a recorded `BLOCKED` run with one line
 naming its cause, rather than a traceback (P1-T9, PR #38).
 
-**Owner steps:** choose the machine that runs at 16:00 and 09:35 ET, approve the
+**Owner steps:** set up the Linux mini PC chosen on 2026-12-03 to run at 16:00
+and 09:35 ET and move the data to it, approve the
 refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
 the risk policy, issue a strategy grant for the approved universe (a re-read
 universe always needs a new one), then install and rebind, arm and schedule.
