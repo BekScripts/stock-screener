@@ -763,6 +763,67 @@ after it.
 rule's tolerance is zero, so every cent of difference would block. A tolerance
 is an owner decision.
 
+### Pacing venue requests (P1-T13)
+
+Alpaca allows an account 200 requests a minute, counting every call, and
+answers 429 above that. A 429 on a read fails the read. A 429 on an order
+submission is ambiguous, because the venue may or may not have acted, so the
+order becomes an unresolved submission that blocks every later run until it is
+resolved. An execution run sends its whole batch at once. For `N` orders with
+an empty journal and nothing outstanding, the run makes:
+- 3 account reads, 2 positions reads and 2 open-order reads;
+- `N` order submissions;
+- after the batch, `N` order reads, plus a fills read for each order already
+  terminal.
+
+That is more than 200 requests for any batch over about 100 orders.
+
+**Every request the certified transport sends is paced.**
+`AlpacaPaperHttpTransport` holds a `RequestPacer` (`execution/external/pacing.py`),
+and each request waits on it immediately before it is sent:
+
+| Source | Rule |
+| --- | --- |
+| the budget | no more than `ALPACA_PAPER_REQUESTS_PER_MINUTE` (default 180) requests in any rolling 60 seconds |
+| the venue's count | when a response reports `X-Ratelimit-Remaining` at 5 or fewer (`VENUE_REMAINING_FLOOR`), nothing more is sent until `X-Ratelimit-Reset`, and never for longer than 60 seconds |
+
+The pacer only waits. It does not drop, reorder or repeat a request, so the
+transport still makes one request per call. A response without the rate-limit
+headers is paced by the budget alone. The headers are read for pacing only.
+They are not recorded among the response's allow-listed headers, because the
+remaining count changes on every response and would change every evidence
+fingerprint with it.
+
+**Reads back off before a retry.** `read_with_retry` still tries a read at most
+three times. Between attempts, a paced transport waits:
+- until the venue's reset, when the failed response gave one;
+- otherwise for 1 second, then 2.
+
+Every wait, pacing and back-off alike, is recorded on the reply as
+`waited_seconds` and on `ExternalReadEvidence`, outside the fingerprint.
+
+**Submissions are never retried.** An order submission is paced before it is
+sent, once. A 429 on it is still ambiguous and is resolved by reading the
+order, as before.
+
+At the default budget, an execution run of about 183 orders and the reads
+around it takes a few minutes.
+
+**A batch the window cannot send is refused whole.**
+- **The rule:** each order is one submission. At the budget, the execution
+  window has room for `budget × minutes left before it closes` orders.
+- **The check:** `RuntimeSubmissionAuthority` compares the sized plan with that
+  room immediately after planning, before the plan is authorised, journaled or
+  sent.
+- **The refusal:** a plan with more orders is refused as
+  `BATCH_EXCEEDS_EXECUTION_WINDOW`, and no order is sent. A batch sent in part
+  would leave the rest unplaced, with no later run to send them, because a
+  missed slot is never backfilled.
+- **Not counted:** the reads around the batch. Settlement after it need not
+  finish inside the window.
+- **Where the figures come from:** composition gives the authority the
+  transport pacer's budget and the slot's `window_closes_at`.
+
 ### Decision and execution are different events
 
 `PAPER_OPERATIONS_SCHEDULE_V1_1` adds purpose-tagged slots beside V1 rather than

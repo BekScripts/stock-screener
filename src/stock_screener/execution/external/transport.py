@@ -30,6 +30,8 @@ from typing import Any, Protocol, runtime_checkable
 from stock_screener.execution.errors import Code, ExecutionError
 from stock_screener.execution.fingerprint import fingerprint_of
 
+from .pacing import RequestPacer
+
 __all__ = [
     "READ_RETRY_LIMIT",
     "BrokerResponse",
@@ -129,6 +131,11 @@ class BrokerResponse:
             An allow-list, not a filter: a header is absent unless it was
             explicitly deemed safe, because a deny-list grows a leak the day a
             provider adds a header.
+        waited_seconds: How long the request waited before it was sent, to
+            stay under the account's rate limit, and for a read every wait
+            between its attempts too. Operational metadata, outside the
+            evidence: the same response digests the same however long it took
+            to be allowed out.
     """
 
     outcome: TransportOutcome
@@ -138,6 +145,7 @@ class BrokerResponse:
     attempts: int = 1
     request_id: str | None = None
     safe_headers: tuple[tuple[str, str], ...] = ()
+    waited_seconds: float = 0.0
 
     @property
     def ok(self) -> bool:
@@ -208,6 +216,7 @@ class BrokerResponse:
             "is_ambiguous": self.is_ambiguous,
             "detail": self.detail,
             "attempts": self.attempts,
+            "waited_seconds": self.waited_seconds,
             "request_id": self.request_id,
             "safe_headers": [list(pair) for pair in self.safe_headers],
             "evidence_fingerprint": self.evidence_fingerprint(),
@@ -237,6 +246,9 @@ class ExternalReadEvidence[T]:
         received_at: When the read was made, ISO-8601. Operational metadata; it
             is deliberately absent from the fingerprint so the same observation
             digests identically whenever it was taken.
+        waited_seconds: How long the read waited to stay under the account's
+            rate limit, before it was sent and between its attempts. Outside
+            the fingerprint, for the same reason as `received_at`.
     """
 
     value: T
@@ -245,6 +257,7 @@ class ExternalReadEvidence[T]:
     request_id: str | None = None
     safe_headers: tuple[tuple[str, str], ...] = ()
     received_at: str = ""
+    waited_seconds: float = 0.0
 
     @classmethod
     def of(
@@ -267,6 +280,7 @@ class ExternalReadEvidence[T]:
             request_id=response.request_id,
             safe_headers=response.safe_headers,
             received_at=received_at,
+            waited_seconds=response.waited_seconds,
         )
 
     def as_json(self) -> dict[str, Any]:
@@ -277,6 +291,7 @@ class ExternalReadEvidence[T]:
             "request_id": self.request_id,
             "safe_headers": [list(pair) for pair in self.safe_headers],
             "received_at": self.received_at,
+            "waited_seconds": self.waited_seconds,
         }
 
 
@@ -425,16 +440,25 @@ def read_with_retry(
     pointed at a mutation is how that rule gets broken by a future caller in a
     hurry.
 
+    A transport that paces its requests (the certified paper transport, through
+    its `RequestPacer`) also decides the wait between attempts: until the
+    venue's rate-limit reset when its last response gave one, and an
+    increasing delay when it did not, so a burst over the limit is not repeated
+    straight back into it. Without a pacer, `backoff_seconds` decides, as it
+    always has.
+
     Args:
         transport: The transport.
         path: The path.
         params: Query parameters.
         limit: How many attempts at most.
-        sleep: How to wait between attempts. Injected so tests do not.
-        backoff_seconds: How long to wait. Zero in tests.
+        sleep: How to wait between attempts on an unpaced transport. Injected
+            so tests do not.
+        backoff_seconds: How long to wait on an unpaced transport. Zero in
+            tests.
 
     Returns:
-        The last reply, with the attempt count recorded.
+        The last reply, with the attempt count and every wait recorded.
 
     Raises:
         ExecutionError: `BROKER_CAPABILITY_UNSUPPORTED` if asked for a
@@ -445,12 +469,21 @@ def read_with_retry(
             Code.BROKER_CAPABILITY_UNSUPPORTED,
             f"a read needs at least one attempt, got {limit}",
         )
+    pacer = getattr(transport, "pacer", None)
+    paced = pacer if isinstance(pacer, RequestPacer) else None
+    waited = 0.0
     last: BrokerResponse | None = None
     for attempt in range(1, limit + 1):
         last = transport.request(RequestMethod.GET, path, params=params)
+        waited += last.waited_seconds
         if last.ok or last.not_found:
-            return replace(last, attempts=attempt)
-        if attempt < limit and backoff_seconds > 0:
+            return replace(last, attempts=attempt, waited_seconds=waited)
+        if attempt == limit:
+            continue
+        if paced is not None:
+            waited += paced.back_off(attempt)
+        elif backoff_seconds > 0:
             sleep(backoff_seconds * attempt)
+            waited += backoff_seconds * attempt
     assert last is not None  # noqa: S101 - the loop runs at least once
-    return replace(last, attempts=limit)
+    return replace(last, attempts=limit, waited_seconds=waited)

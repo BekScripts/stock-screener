@@ -34,8 +34,10 @@ derived before the transport exists so every request can carry it.
 **There is one route.** Nothing here hands a transport to anything but the
 certified adapter, and the only seam is a pre-built HTTP client used to put a
 scripted network *under* the real transport — so a test exercises the real host
-lock, the real headers and the real audit rather than stand-ins for them. There
-is no flag that selects a transport in ordinary CLI use.
+lock, the real headers and the real audit rather than stand-ins for them. Its
+one companion is a pre-built request pacer, so the same test can pace that
+network on a clock that does not really wait. There is no flag that selects a
+transport in ordinary CLI use.
 """
 
 from __future__ import annotations
@@ -218,6 +220,7 @@ def compose_operations(
     client: Any = None,
     audit: Any = None,
     marks: dict[str, Decimal] | None = None,
+    pacer: Any = None,
 ) -> OperationsComposition:
     """Wire one scheduled operational run, end to end.
 
@@ -233,12 +236,15 @@ def compose_operations(
         clock: The operational clock.
         code_commit: Which build is running.
         bundle_for: Supplies the research cross-section for a decision session.
-        client: A pre-built HTTP client. The composition root's only seam, used
-            to put a scripted network under the real transport.
+        client: A pre-built HTTP client. The composition root's seam for
+            putting a scripted network under the real transport.
         audit: A pre-built request audit sink, for a test that needs to make its
             persistence fail. Defaults to one rooted at `root`.
         marks: Sizing marks by identity label. Defaults to the stored closes on
             or before this slot's session, read from price history.
+        pacer: A pre-built `RequestPacer` for the transport, beside `client`:
+            a test gives it a clock that does not really wait. Defaults to one
+            built from the settings' request budget.
 
     Returns:
         The composition.
@@ -302,6 +308,7 @@ def compose_operations(
         operations_run_id=run_id,
         account_binding_fingerprint=account,
         client=client,
+        pacer=pacer,
     )
     # Both operator inputs are read before the authority is built, so a run
     # that cannot size an order says which artefact is missing rather than
@@ -402,6 +409,10 @@ def compose_operations(
         deployment_universe=universe,
         deployment_capability=capability,
         session_timezone=str(getattr(schedule, "timezone", "") or ""),
+        # The pace the transport will actually send at, and when this slot
+        # stops accepting a start: together, how many orders the window holds.
+        request_budget_per_minute=_request_budget(run.transport),
+        window_closes_at=_window_closes_at(slot),
     )
     # The same authority settles what earlier runs left at the venue. The
     # coordinator asks the environment to do that before every run's gates, so
@@ -440,6 +451,20 @@ def compose_operations(
         calendar=calendar,
         _closers=[run.close],
     )
+
+
+def _request_budget(transport: Any) -> int | None:
+    """The requests a minute the transport's pacer sends, or None without a pacer."""
+    pacer = getattr(transport, "pacer", None)
+    if pacer is None:
+        return None
+    return int(pacer.requests_per_minute)
+
+
+def _window_closes_at(slot: Any) -> Any:
+    """When the slot's window closes, or None for a slot that declares none."""
+    closes = getattr(slot, "window_closes_at", None)
+    return closes() if callable(closes) else None
 
 
 def _resolve_marks(

@@ -62,9 +62,34 @@ listing does not answer for. `tests/integration/test_p1_t5_order_history.py` pin
 journaled orders at no more than three requests. The listing still grows by one
 page per 500 orders the account sends, because every terminal order is listed
 again each time. Listing only orders that can still change would need a durable
-record of what was last found to agree, and is not built. Nothing paces these
-requests against the account's rate limit either; that is P1-T13's, for every
-venue request the runtime makes.
+record of what was last found to agree, and is not built. Since P1-T13 these
+requests are paced with every other, under the account's budget.
+
+**The request budget is counted per process (P1-T13).** Each transport's
+`RequestPacer` counts the requests it sent. A second process on the same paper
+account, such as an operator command run beside a scheduled run, has its own
+count, and the two together can exceed the budget. What covers that is the
+venue's own `X-Ratelimit-Remaining`, read from every response: at
+`VENUE_REMAINING_FLOOR` or below, nothing more is sent until its reset. A burst
+that exhausts the account before any response reports it is not prevented.
+
+**The window check counts order submissions only (P1-T13).** A plan is refused
+as `BATCH_EXCEEDS_EXECUTION_WINDOW` when it has more orders than the budget can
+send in the minutes left in the execution window. The reads before the batch
+come out of the same budget and are not subtracted. So a plan within a few
+orders of the limit can pass the check and send its last orders just after the
+window closes. At the default budget and a 09:35 start, the window has room for
+4,500 orders, against about 183. The refusal is a `RuntimeBindingError`, like
+the authority's other refusals before any order is sent, and is handled where
+they are.
+
+**Admitting a batch's fills replays the book once per fill (P1-T13 found it).**
+Settlement admits each fill through the accounting store, which replays the
+whole ledger and checks every invariant on each admission. So a batch's
+settlement grows with the square of its size.
+`test_a_batch_of_200_is_sent_and_settled_without_a_429` takes 65 seconds
+unprofiled. Profiled, 97 of its 135 seconds were in the 200 `admit_fill` calls.
+Pacing does not cause this, and it is not changed here.
 
 **An order that ended part-filled warns on every reconciliation after it
 (P1-T5).** The reviewed comparison reports a terminal order with quantity

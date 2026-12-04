@@ -748,7 +748,7 @@ a broker, and `ALPACA_PAPER_HTTPS_TRANSPORT_V1` versions it separately from the
 engine and the adapter, because how a request is made can change without any
 execution semantics moving.
 
-Four properties, each load-bearing:
+Five properties, each load-bearing:
 
 | Property | How |
 | --- | --- |
@@ -756,6 +756,7 @@ Four properties, each load-bearing:
 | environment cannot re-point it | `trust_env=False`, so `HTTPS_PROXY` / `ALL_PROXY` cannot tunnel a submission elsewhere |
 | redirects refused | `follow_redirects=False`, and a 3xx is reported as unusable rather than followed |
 | one request per call | there is no retry loop in the module at all |
+| paced (P1-T13) | every request first waits on the transport's `RequestPacer` (`external/pacing.py`) until it keeps the account under its per-minute budget and the venue's reported count; the pacer only waits, so the row above still holds |
 
 The host lock refuses, by name, a live or brokerage host
 (`LIVE_TRADING_NOT_AUTHORIZED`) and, as not-provably-paper

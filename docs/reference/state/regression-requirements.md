@@ -638,6 +638,42 @@ over a scripted transport, and the comparison over a real, anchored journal of
 comparison reads `ORDER_CREATED` and `ORDER_FILLED`, and `FILL_APPLIED` still
 carries no quantity.
 
+P1-T13 (added 2026-12-03) pins request pacing in
+`tests/integration/test_p1_t13_request_pacing.py`. Each test there runs the real
+transport over a scripted venue, with a pacer on a fake clock.
+
+| Test | Protects |
+| --- | --- |
+| `test_400_reads_never_exceed_the_budget_in_any_rolling_minute` | the budget holds in every rolling minute, with nothing dropped or reordered |
+| `test_a_burst_under_the_budget_is_not_slowed` | pacing costs nothing below the budget |
+| `test_a_venue_at_its_floor_holds_the_next_request_until_its_reset` | `X-Ratelimit-Remaining` at the floor holds the next request until `Reset` |
+| `test_a_venue_with_room_left_holds_nothing` | the venue's count holds only at the floor |
+| `test_a_response_without_a_readable_count_is_paced_by_the_budget_alone` | missing or unreadable headers fall back to the budget |
+| `test_a_reset_further_off_than_the_window_waits_only_the_window` | one header cannot stall a run past 60 seconds |
+| `test_a_read_refused_for_volume_waits_for_the_reset_and_records_the_wait` | a 429 then a 200 succeeds after the reset, and the wait is in the evidence |
+| `test_a_read_refused_with_no_reset_backs_off_and_records_the_wait` | without a reset, the read backs off |
+| `test_a_read_refused_every_time_backs_off_longer_and_still_fails` | the back-off grows, the attempts stay at three, and the read still fails |
+| `test_a_read_that_needed_no_wait_records_none` | no wait is recorded where there was none |
+| `test_a_paced_submission_refused_for_volume_is_sent_once_and_resolved_by_asking` | a 429 on a paced submission is sent once and resolved by reads |
+| `test_a_submission_waits_its_turn_under_the_budget` | a submission is paced like any other request |
+| `test_a_budget_that_could_never_send_is_refused` | a pacer needs a budget of at least one |
+| `test_the_transport_is_paced_at_the_configured_budget_by_default` | `ALPACA_PAPER_REQUESTS_PER_MINUTE` reaches the transport |
+| `test_a_configured_budget_outside_the_accounts_limit_is_refused` | the setting stays between 1 and 200 |
+
+`test_a_rate_limited_submission_is_not_resent` (P2.2) passes unchanged.
+`test_a_batch_of_200_is_sent_and_settled_without_a_429` in
+`test_p1_t8_end_to_end_cycle.py` runs the P1-T8 cycle at 200 orders against a
+venue that answers 429 above 200 requests a minute. It asserts no 429, no
+unresolved submission, and all 200 fills settled. It is marked `slow`.
+
+The refusal of a batch the window cannot send sits beside it, in the same
+section:
+
+| Test | Protects |
+| --- | --- |
+| `test_a_batch_the_window_cannot_send_is_refused_before_any_order` | three orders at one request a minute, one minute before the close: `BATCH_EXCEEDS_EXECUTION_WINDOW`, no order sent, the book unchanged |
+| `test_the_same_batch_at_the_start_of_the_window_is_sent` | the same batch and budget at 09:35 has room and is sent |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

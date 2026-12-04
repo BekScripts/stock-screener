@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import socket
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -60,6 +60,8 @@ EXECUTION_NOW = "2026-11-02T14:35:00+00:00"
 #: 12:00 New York on the session after: the first reconciliation of the fills.
 OBSERVATION_NOW = "2026-11-03T17:00:30+00:00"
 STEP = Decimal("0.000001")
+#: The minute the scripted executions trade in, from its first second.
+FILLS_FROM = datetime(2026, 11, 2, 14, 35, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,20 @@ class CycleVenue:
     history_omits: set[str] = field(default_factory=set)
     #: Cash the venue states beyond what its executions explain (P1-T5).
     cash_offset: Decimal = Decimal(0)
+    #: The identities this account trades, and the venue symbol of each. The
+    #: composition sizes each at a mark of 100 (P1-T13).
+    symbols: dict[int, str] = field(default_factory=lambda: dict(SYMBOLS))
+    #: The pacer the runtime's transport is composed with; `None` builds the
+    #: default from the settings (P1-T13).
+    pacer: Any = None
+    #: The clock requests arrive on, and the most the venue accepts in any
+    #: trailing 60 seconds of it. Beyond that it answers 429 and does nothing,
+    #: as Alpaca does (P1-T13).
+    clock: Any = None
+    per_minute_limit: int | None = None
+    #: When each request arrived, on `clock`, and how many were refused for volume.
+    arrivals: list[float] = field(default_factory=list)
+    rate_limited: int = 0
 
     def client(self) -> httpx.Client:
         """An HTTP client whose network is this script."""
@@ -215,6 +231,9 @@ class CycleVenue:
         self.calls.append(
             {"method": method, "path": path, "json": body, "params": dict(request.url.params)}
         )
+        if self._over_the_limit():
+            self.rate_limited += 1
+            return httpx.Response(429, json={"message": "too many requests"})
         if method == "POST" and path == "/v2/orders":
             return httpx.Response(200, json=self._accept(body))
         if path == "/v2/account":
@@ -263,6 +282,18 @@ class CycleVenue:
                 200, json=[row for row in self.orders if row["status"] in working]
             )
         return httpx.Response(200, json={})
+
+    def _over_the_limit(self) -> bool:
+        """Whether this request makes more than the limit in the trailing minute.
+
+        Every request that lands counts, a refused one included.
+        """
+        if self.clock is None or self.per_minute_limit is None:
+            return False
+        now = float(self.clock.now)
+        self.arrivals.append(now)
+        landed = sum(1 for arrived in self.arrivals if arrived > now - 60.0)
+        return landed > self.per_minute_limit
 
     def _history(self, params: httpx.QueryParams) -> httpx.Response:
         """List the order history oldest first, one page at a time, as Alpaca does.
@@ -319,7 +350,11 @@ class CycleVenue:
                 "side": str(body["side"]),
                 "qty": str(part),
                 "price": str(execution.price),
-                "transaction_time": f"2026-11-02T14:35:{second:02d}Z",
+                # A clock, not a format string: past 59 seconds the minute
+                # carries, which a batch of more than 50 executions reaches.
+                "transaction_time": (FILLS_FROM + timedelta(seconds=second)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
             }
             if execution.late:
                 self.later.append((order, row))
@@ -333,12 +368,14 @@ class CycleVenue:
         return {**order, "filled_qty": "0", "status": "accepted"}
 
 
-def author_operator_inputs(root: Path) -> None:
+def author_operator_inputs(
+    root: Path, *, symbols: dict[int, str] | None = None, max_positions: int = 50
+) -> None:
     """Author the risk policy and symbol mapping a runtime needs to compose.
 
     Test limits, deliberately wide so risk does not constrain what the cycle
     test is about. Nothing authorises them for anything, and
-    `production_authorized` stays False.
+    `production_authorized` stays False. `symbols` defaults to `SYMBOLS`.
     """
     write_risk_policy(
         root,
@@ -348,7 +385,7 @@ def author_operator_inputs(root: Path) -> None:
             "max_gross_exposure": 1.0,
             "max_net_exposure": 1.0,
             "max_position_weight": 1.0,
-            "max_positions": 50,
+            "max_positions": max_positions,
             "min_cash_weight": 0.0,
             "construction_mode": "PRESERVE_ABSOLUTE_WEIGHTS",
             "max_trade_notional_weight": None,
@@ -367,7 +404,7 @@ def author_operator_inputs(root: Path) -> None:
         root,
         [
             {"kind": "COMPANY", "identity_id": key, "symbol": value, "fractionable": True}
-            for key, value in SYMBOLS.items()
+            for key, value in (symbols or SYMBOLS).items()
         ],
     )
 
@@ -446,7 +483,8 @@ def compose_slot(runtime: Any, *, venue: CycleVenue, db: Session, now: str) -> A
         code_commit="3e254a2",
         bundle_for=lambda session: load_bundle(db, score_date=date.fromisoformat(session)),
         client=venue.client(),
-        marks={f"COMPANY:{key}": Decimal("100.00") for key in SYMBOLS},
+        marks={f"COMPANY:{key}": Decimal("100.00") for key in venue.symbols},
+        pacer=venue.pacer,
     )
 
 
@@ -1589,3 +1627,142 @@ def test_a_cash_difference_at_the_venue_does_not_block(
 
     assert result["journal_comparison"] == "RECONCILED"
     assert result["may_execute"] is True
+
+
+# =========================================================================== #
+# P1-T13 — a batch of 200 against a venue that refuses more than 200 a minute
+# =========================================================================== #
+#
+# Alpaca answers 429 once an account sends more than 200 requests in a minute,
+# and a 429 on an order submission leaves the order unresolved. The runtime now
+# paces every request under a budget of 180 a minute. Here the venue enforces
+# its limit on a fake clock the pacer sleeps on, so nothing really waits.
+
+#: The batch: the top decile of 2,000 stored names.
+PACED_BATCH = 200
+
+
+@dataclass
+class PacingClock:
+    """A clock that moves only when the pacer sleeps on it."""
+
+    now: float = 0.0
+    epoch: float = 1_793_000_000.0
+
+    def monotonic(self) -> float:
+        """Monotonic seconds."""
+        return self.now
+
+    def time(self) -> float:
+        """Unix seconds."""
+        return self.epoch + self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Wait, by moving the clock on."""
+        self.now += seconds
+
+
+def paced_venue() -> tuple[CycleVenue, PacingClock]:
+    """A venue trading 200 names, each filling at once, that refuses over 200 a minute."""
+    from stock_screener.execution.external import RequestPacer
+
+    clock = PacingClock()
+    symbols = {key: f"P{key:03d}" for key in range(1, PACED_BATCH + 1)}
+    venue = CycleVenue(
+        script={symbol: (Execution(Decimal(1), Decimal("99.80")),) for symbol in symbols.values()},
+        symbols=symbols,
+        pacer=RequestPacer(clock=clock.monotonic, wall_clock=clock.time, sleep=clock.sleep),
+        clock=clock,
+        per_minute_limit=200,
+    )
+    return venue, clock
+
+
+@pytest.mark.slow
+def test_a_batch_of_200_is_sent_and_settled_without_a_429(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    runtime = paper_cycle_runtime
+    venue, clock = paced_venue()
+    author_operator_inputs(runtime.root, symbols=venue.symbols, max_positions=PACED_BATCH)
+    store_cross_section(session, score_date=DECISION_SESSION, count=10 * PACED_BATCH)
+
+    run_slot(runtime, venue=venue, db=session, now=DECISION_NOW)
+    run_slot(runtime, venue=venue, db=session, now=EXECUTION_NOW)
+    venue.close_session()
+    observation = run_slot(runtime, venue=venue, db=session, now=OBSERVATION_NOW)
+
+    result = recorded_reconciliation(runtime, observation)
+    posts = [call for call in venue.mutations if call["path"] == "/v2/orders"]
+    assert venue.rate_limited == 0
+    assert len(posts) == PACED_BATCH
+    assert result["unresolved_submissions"] == []
+    assert result["pending_settlement_orders"] == []
+    assert len(booked_fills(runtime)) == len(venue.fills) == PACED_BATCH
+    assert result["verdict"] == "RECONCILED", result["blocking_reasons"]
+    assert result["positions_compared"] == PACED_BATCH
+    assert result["journal_comparison"] == "RECONCILED"
+    assert clock.now > 60.0, "the batch was paced across more than one minute"
+
+
+#: 09:59 New York on the execution session: one minute before its window closes.
+LAST_MINUTE = "2026-11-02T14:59:00+00:00"
+
+
+def one_a_minute(clock: PacingClock) -> Any:
+    """A pacer allowing one request a minute, on `clock`."""
+    from stock_screener.execution.external import RequestPacer
+
+    return RequestPacer(
+        requests_per_minute=1, clock=clock.monotonic, wall_clock=clock.time, sleep=clock.sleep
+    )
+
+
+def test_a_batch_the_window_cannot_send_is_refused_before_any_order(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # Three orders, one request a minute, one minute left: room for one order.
+    from stock_screener.paper_runtime import Code, RuntimeBindingError, StrategyDecisionStore
+
+    runtime = paper_cycle_runtime
+    venue = CycleVenue(pacer=one_a_minute(PacingClock()))
+    author_operator_inputs(runtime.root)
+    store_cross_section(session, score_date=DECISION_SESSION)
+    run_slot(runtime, venue=venue, db=session, now=DECISION_NOW)
+    decision = StrategyDecisionStore(runtime.root).require("2026-10-30").decision
+    _store, before = ledger_of(runtime)
+
+    composition = compose_slot(runtime, venue=venue, db=session, now=LAST_MINUTE)
+    try:
+        with pytest.raises(RuntimeBindingError, match="room for fewer") as refusal:
+            composition.submit(
+                decision=decision,
+                gate=_PermitAll(),
+                account=runtime.account,
+                run_id="a-late-execution",
+                now=LAST_MINUTE,
+                binding=runtime.binding,
+                mode=OperationsMode.EXTERNAL_PAPER,
+            )
+    finally:
+        composition.close()
+
+    _store, after = ledger_of(runtime)
+    assert refusal.value.code == Code.BATCH_EXCEEDS_EXECUTION_WINDOW
+    assert venue.mutations == []
+    assert after.head_hash == before.head_hash
+
+
+def test_the_same_batch_at_the_start_of_the_window_is_sent(
+    paper_cycle_runtime: Any, session: Session, no_network: None
+) -> None:
+    # The same three orders and the same budget at 09:35: 25 minutes, room for 25.
+    runtime = paper_cycle_runtime
+    venue = CycleVenue(pacer=one_a_minute(PacingClock()))
+    author_operator_inputs(runtime.root)
+    store_cross_section(session, score_date=DECISION_SESSION)
+    run_slot(runtime, venue=venue, db=session, now=DECISION_NOW)
+
+    run_slot(runtime, venue=venue, db=session, now=EXECUTION_NOW)
+
+    assert len([call for call in venue.mutations if call["path"] == "/v2/orders"]) == 3

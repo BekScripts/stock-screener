@@ -32,6 +32,12 @@ submission protocol, which resolves by *asking* rather than resending. A retry
 helper here — even a careful one — is the thing a future caller in a hurry would
 point at a `POST`.
 
+**Every request is paced, and pacing only waits.** Before a request is sent, its
+`RequestPacer` waits until one more keeps the account under its per-minute
+budget and the venue's own reported count (see `pacing`). That changes when a
+request leaves, never whether or how often: it is still one request per call,
+a submission included, and a 429 is still classified, not repeated.
+
 **Credentials exist only in the request headers.** They are held as `SecretStr`,
 attached at the network boundary, and never reach a message, a `repr`, a
 fingerprint, an evidence body or a report. Failures are described by exception
@@ -43,7 +49,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
@@ -51,6 +57,7 @@ import httpx
 
 from ..errors import Code, ExecutionError
 from .environment import LIVE_HOSTS, PAPER_HOSTS
+from .pacing import DEFAULT_REQUESTS_PER_MINUTE, RequestPacer
 from .request_audit import MUTATING_METHODS, route_class_for
 from .transport import BrokerResponse, RequestMethod, TransportOutcome
 
@@ -241,6 +248,10 @@ class AlpacaPaperHttpTransport:
             a stub at the HTTP layer and still exercise this module's own logic —
             URL building, query encoding, JSON handling, classification,
             redaction — rather than a different code path.
+        pacer: What every request waits on before it is sent, to keep the
+            account under its rate limit. Built with the default budget when
+            none is given, so no request is ever sent unpaced. Fixed at
+            construction like the origin.
     """
 
     origin: str
@@ -252,6 +263,7 @@ class AlpacaPaperHttpTransport:
     connect_timeout: float = CONNECT_TIMEOUT_SECONDS
     read_timeout: float = READ_TIMEOUT_SECONDS
     client: httpx.Client | None = None
+    pacer: RequestPacer | None = None
 
     def __post_init__(self) -> None:
         """Re-validate the origin and build a locked-down client.
@@ -263,6 +275,8 @@ class AlpacaPaperHttpTransport:
                 on which constructor was used.
         """
         object.__setattr__(self, "origin", approved_paper_origin(self.origin))
+        if self.pacer is None:
+            object.__setattr__(self, "pacer", RequestPacer())
         if self.client is None:
             self.client = httpx.Client(
                 base_url=self.origin,
@@ -284,12 +298,15 @@ class AlpacaPaperHttpTransport:
         operations_run_id: str = "",
         account_binding_fingerprint: str = "",
         client: httpx.Client | None = None,
+        pacer: RequestPacer | None = None,
     ) -> AlpacaPaperHttpTransport:
         """Build a transport from typed configuration.
 
         Args:
             settings: The application settings. Read through typed fields;
-                nothing here touches the environment directly.
+                nothing here touches the environment directly. The request
+                budget is `alpaca_paper_requests_per_minute`; a settings object
+                without that field, such as a test's stand-in, gets the default.
             audit: The durable request audit sink. Without one this transport
                 refuses to mutate — see `_open_audit`.
             operations_run_id: The run the requests belong to, for provenance.
@@ -299,6 +316,9 @@ class AlpacaPaperHttpTransport:
                 uses to put a scripted network under the real transport, so a
                 test exercises the real host lock, the real headers and the
                 real audit rather than a stand-in for them.
+            pacer: A pre-built pacer, the seam beside `client` that lets a test
+                give the pacer a clock that does not really wait. Built from
+                the settings' budget when omitted.
 
         Returns:
             The transport.
@@ -322,6 +342,19 @@ class AlpacaPaperHttpTransport:
             audit=audit,
             operations_run_id=operations_run_id,
             account_binding_fingerprint=account_binding_fingerprint,
+            pacer=(
+                pacer
+                if pacer is not None
+                else RequestPacer(
+                    requests_per_minute=int(
+                        getattr(
+                            settings,
+                            "alpaca_paper_requests_per_minute",
+                            DEFAULT_REQUESTS_PER_MINUTE,
+                        )
+                    )
+                )
+            ),
         )
         if client is None:
             return built
@@ -373,6 +406,11 @@ class AlpacaPaperHttpTransport:
         resolved by the submission protocol asking the venue about the derived
         client order id, never by this method sending it again.
 
+        The request first waits on the pacer, after the local checks and before
+        the audit record, so the record's time is when it was actually sent.
+        The response's rate-limit headers are then read by the pacer, and the
+        wait is returned on the reply.
+
         Args:
             method: The verb.
             path: The provider path, without a host. Joined to the approved
@@ -390,8 +428,10 @@ class AlpacaPaperHttpTransport:
                 so it is refused loudly rather than classified.
         """
         assert self.client is not None  # noqa: S101 - built in __post_init__
+        assert self.pacer is not None  # noqa: S101 - built in __post_init__
         target = self._resolve(path)
         content = self._encode(json_body)
+        waited = self.pacer.before_request()
         attempt = self._open_audit(method=method, path=path, json_body=json_body)
         # Only the network call is inside the try. Encoding happens above it on
         # purpose: a payload that cannot be serialised fails before any I/O, so
@@ -410,8 +450,11 @@ class AlpacaPaperHttpTransport:
         except Exception as error:
             failure = _classify(error)
             self._close_audit(attempt, result=str(failure.outcome), status=None)
-            return BrokerResponse(outcome=failure.outcome, detail=failure.detail)
-        reply = self._read(response, method)
+            return BrokerResponse(
+                outcome=failure.outcome, detail=failure.detail, waited_seconds=waited
+            )
+        self.pacer.observe(response.headers)
+        reply = replace(self._read(response, method), waited_seconds=waited)
         self._close_audit(attempt, result=str(reply.outcome), status=reply.status_code)
         return reply
 

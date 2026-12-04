@@ -71,6 +71,13 @@ every order the execution journal holds is compared with the venue's record of
 it, and a break or an untrustworthy journal blocks the run. Cash is still not
 compared.
 
+**Request pacing is built, not yet run on the real account** (P1-T13, found in
+review on 2026-12-03). Alpaca refuses more than 200 requests a minute, and a 429
+on an order submission leaves the order unresolved. The first execution sends
+about 183 orders at once. Every venue request is now paced under 180 a minute
+and the venue's own reported count, and reads back off before a retry. A batch
+the execution window cannot send at that pace is refused before any order.
+
 **Found in review on 2026-12-02, both fixed the same day:**
 
 - **Fills.** The runtime read fills once, straight after submitting, and
