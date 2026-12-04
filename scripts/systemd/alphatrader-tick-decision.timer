@@ -1,0 +1,17 @@
+# The decision slot: 16:00 New York, every weekday. On the last session of the
+# month the tick runs run-daily for the session and then run-due; on any other
+# day it runs nothing. There is no separate refresh timer: the refresh is the
+# first step of the same tick, so run-due never starts before it has finished.
+
+[Unit]
+Description=AlphaTrader tick at the 16:00 New York decision slot
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 16:00:00 America/New_York
+# A tick missed while the machine was off must not fire late.
+Persistent=false
+AccuracySec=1s
+Unit=alphatrader-tick.service
+
+[Install]
+WantedBy=timers.target
