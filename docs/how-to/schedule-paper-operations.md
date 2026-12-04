@@ -21,12 +21,9 @@ Sessions and month ends come from the application's operational calendar, and
 slot times and windows from the schedule `run-due` uses. Nothing is configured
 twice.
 
-!!! warning "Known issue, found 2026-12-04"
-    `paper-ops run-due` currently picks its slot from stored benchmark bars
-    rather than from the operational calendar, so on most days it finds no
-    observation or execution slot open. When that happens the tick does not
-    report success. It fails with `run-due ran no such slot`, and the alert
-    says so. See [Project state](../reference/PROJECT_STATE.md).
+`run-due` picks its own slot over the same calendar and schedule. If it ever
+reports a different slot from the one the tick planned, or none, the tick fails
+with `run-due ran no such slot` rather than reporting success.
 
 ## Before you start
 

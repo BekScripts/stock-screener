@@ -674,6 +674,28 @@ section:
 | `test_a_batch_the_window_cannot_send_is_refused_before_any_order` | three orders at one request a minute, one minute before the close: `BATCH_EXCEEDS_EXECUTION_WINDOW`, no order sent, the book unchanged |
 | `test_the_same_batch_at_the_start_of_the_window_is_sent` | the same batch and budget at 09:35 has room and is sent |
 
+P1-T14 (added 2026-12-04) pins where `run-due` finds its slots, in
+`tests/integration/test_p1_t14_run_due_calendar.py` and
+`tests/unit/test_p1_t14_calendar_coverage.py`. The integration tests drive the
+real `paper-ops run-due` and `runtime-status` through Typer's runner over a
+temporary root and a temporary database holding only the benchmark bars each
+test names. The calendar and schedule are the commands' own.
+
+| Test | Protects |
+| --- | --- |
+| `test_bars_through_yesterday_the_noon_observation_runs` | the 12:00 observation runs with no bar stored for its session |
+| `test_bars_through_yesterday_the_month_end_decision_runs` | the 2026-12-31 decision runs with bars through 2026-12-30 |
+| `test_bars_through_yesterday_the_execution_opens_across_the_year_end` | the 2027-01-04 execution opens for the 2026-12-31 decision |
+| `test_the_year_end_decision_is_executable_on_the_first_session_of_2027` | the decision's first execution session is 2027-01-04, read from the calendar |
+| `test_with_todays_bar_stored_mid_month_the_close_opens_no_decision` | a stored mid-month bar opens no 16:00 decision; fails on the benchmark calendar |
+| `test_the_slot_does_not_depend_on_which_bars_are_stored` | no bars, bars to yesterday and bars past today choose the same slot |
+| `test_run_due_and_the_tick_agree_on_the_slot` | for every instant the P1-T6 tick's unit tests plan for, `run-due` and `plan_tick` agree |
+| `test_an_instant_after_the_last_declared_session_is_refused_by_name` | after 2027-03-31, `STOPPED: CALENDAR_EXHAUSTED`, nothing composed |
+| `test_runtime_status_lists_the_year_end_slots_with_no_bars_stored` | `runtime-status` lists the slots `run-due` will find |
+| `test_a_slots_run_id_does_not_move_when_a_bar_is_stored` | a slot's run id is the same before and after the day's bar is stored |
+| `test_run_due_reads_no_benchmark_bar` | `run-due` never reads the benchmark calendar |
+| `test_an_instant_after_the_last_session_is_refused_as_calendar_exhausted` | the refusal is by New York date, at midnight after the last session |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing
