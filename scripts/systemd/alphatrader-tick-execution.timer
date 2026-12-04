@@ -1,0 +1,16 @@
+# The execution slot: 09:35 New York, every weekday. The tick runs run-due only
+# on the session after a month-end decision, and nothing on any other day.
+
+[Unit]
+Description=AlphaTrader tick at the 09:35 New York execution slot
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:35:00 America/New_York
+# A tick missed while the machine was off must not fire late: a late run is
+# refused anyway, and a run at the wrong time is worse than none.
+Persistent=false
+AccuracySec=1s
+Unit=alphatrader-tick.service
+
+[Install]
+WantedBy=timers.target

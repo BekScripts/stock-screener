@@ -1,0 +1,34 @@
+# One AlphaTrader paper-operations tick. Started only by the alphatrader-tick-*
+# timers, or by hand with `sudo systemctl start alphatrader-tick.service`.
+#
+# A template: replace each placeholder listed below before installing. See
+# docs/how-to/schedule-paper-operations.md.
+#
+#   @USER@     the unprivileged account that owns the repository and the data
+#   @REPO@     absolute path of the repository clone
+#   @UV@       absolute path of the uv executable (`command -v uv`)
+#   @CONFIG@   absolute path of the operator config file (TOML)
+#   @LOG_DIR@  absolute path of the directory for the dated tick logs
+#
+# A system unit with User= rather than a user unit: it starts at boot with no
+# login session and no lingering to configure, and it appears in the ordinary
+# `systemctl list-timers` and `journalctl -u` output.
+
+[Unit]
+Description=AlphaTrader paper-operations tick
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@REPO@
+ExecStart=@UV@ run --frozen python scripts/alphatrader_tick.py --repo @REPO@ --uv @UV@ --config @CONFIG@ --log-dir @LOG_DIR@
+# No start timeout. Killing run-due midway through an execution would leave
+# orders unresolved; an overrun shows up as the next tick finding the lock held.
+TimeoutStartSec=infinity
+# Exit 2 is a recorded block and exit 3 a tick that found another one running.
+# Both are reported by the tick's own alert; neither should be retried.
+Restart=no
+NoNewPrivileges=yes
+PrivateTmp=yes
