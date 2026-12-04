@@ -90,8 +90,9 @@ milestone even with every operator step done. They come first.
    last session of the month and the execution window 09:35–10:00 ET on the
    next. A late run is refused, which is safe but means a missed month. The
    machine holding the databases, `.evidence` and `.operations` must be awake
-   and online at both times. That is your Mac with a scheduled wake (`pmset`)
-   and a `launchd` job, or an always-on machine with a copy of the data.
+   and online at both times. **Decided 2026-12-03:** a dedicated mini PC
+   running Linux, scheduled with `systemd` timers in New York time (P2-T1,
+   P1-T6).
 2. **Approve the refreshed instrument mapping** and the deployment universe
    re-derived from it. M1.A.2 produces them; `CCO` dropping out is why the
    reviewed one no longer reproduces.

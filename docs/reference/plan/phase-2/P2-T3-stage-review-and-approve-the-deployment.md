@@ -9,7 +9,11 @@ title: P2-T3 — Stage, review and approve the deployment
 | --- | --- |
 | **Phase** | 2 — Install and rehearse |
 | **Executor** | owner + orchestrator |
-| **Depends on** | P1-T3, P1-T11 |
+| **Depends on** | P1-T3, P1-T11, P2-T1 |
+
+Run every command in this task **on the mini PC**, which holds the runtime and
+the score database after P2-T1.
+
 
 **Decide first which score date to stage from.** `deployment-plan` defaults
 `--universe-as-of` to the reviewed universe's own date (2026-08-26). That gives a

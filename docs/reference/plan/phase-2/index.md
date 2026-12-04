@@ -16,7 +16,7 @@ attach the file. The orchestrator replies with go, or with what to fix.
 
 One file per task, in order:
 
-- [P2-T1 — Choose the machine](P2-T1-choose-the-machine.md)
+- [P2-T1 — Set up the operations machine](P2-T1-choose-the-machine.md)
 - [P2-T2 — Time the daily data run](P2-T2-time-the-daily-data-run.md)
 - [P2-T3 — Stage, review and approve the deployment](P2-T3-stage-review-and-approve-the-deployment.md)
 - [P2-T4 — Install and rebind](P2-T4-install-and-rebind.md)

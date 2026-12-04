@@ -63,7 +63,7 @@ nav:
               - "P1-T3 Deployment plan command": reference/plan/phase-1/P1-T3-deployment-plan-command.md
               - "P1-T4 Deployment install command": reference/plan/phase-1/P1-T4-deployment-install-command.md
               - "P1-T5 Durable order record": reference/plan/phase-1/P1-T5-durable-order-record.md
-              - "P1-T6 Scheduler kit": reference/plan/phase-1/P1-T6-scheduler-kit.md
+              - "P1-T6 Scheduler kit (Linux)": reference/plan/phase-1/P1-T6-scheduler-kit.md
               - "P1-T7 Operator runbook": reference/plan/phase-1/P1-T7-operator-runbook.md
               - "P1-T8 End-to-end cycle test": reference/plan/phase-1/P1-T8-end-to-end-cycle-test.md
               - "P1-T9 run-due refusals": reference/plan/phase-1/P1-T9-run-due-refusals.md
@@ -73,7 +73,7 @@ nav:
               - "P1-T13 Pace venue requests": reference/plan/phase-1/P1-T13-pace-venue-requests.md
           - Phase 2 — Install and rehearse:
               - Overview: reference/plan/phase-2/index.md
-              - "P2-T1 Choose the machine": reference/plan/phase-2/P2-T1-choose-the-machine.md
+              - "P2-T1 Set up the operations machine": reference/plan/phase-2/P2-T1-choose-the-machine.md
               - "P2-T2 Time the daily data run": reference/plan/phase-2/P2-T2-time-the-daily-data-run.md
               - "P2-T3 Stage and approve the deployment": reference/plan/phase-2/P2-T3-stage-review-and-approve-the-deployment.md
               - "P2-T4 Install and rebind": reference/plan/phase-2/P2-T4-install-and-rebind.md

@@ -11,8 +11,9 @@ title: P2-T5 — Schedule and observe
 | **Executor** | owner + orchestrator |
 | **Depends on** | P1-T6, P1-T7, P1-T9, P2-T1, P2-T4 |
 
-1. Install the scheduler kit by following its how-to page (from P1-T6), in
-   `OBSERVE_ONLY` mode.
+1. Install the scheduler kit on the mini PC by following its how-to page (from
+   P1-T6), in `OBSERVE_ONLY` mode, and configure the alert command so a
+   failure reaches your phone.
 2. Bring the runtime out of its current `KILLED / CONTROL_STATE_UNVERIFIABLE`
    state and arm it in `OBSERVE_ONLY` mode, as the runbook (from P1-T7)
    describes. Every run needs an arm for its mode; observe-only runs still
