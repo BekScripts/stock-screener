@@ -50,6 +50,7 @@ nav:
       - Run a scan: how-to/run-a-scan.md
       - Score and rank the market: how-to/score-and-rank.md
       - Schedule paper operations: how-to/schedule-paper-operations.md
+      - Operate paper trading: how-to/operate-paper-trading.md
   - Reference:
       - reference/index.md
       - Project state: reference/PROJECT_STATE.md

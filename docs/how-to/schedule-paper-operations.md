@@ -175,7 +175,7 @@ systemctl status alphatrader-tick.service     # the last tick's result
 
 | Exit | Means | Alert | Look next at |
 | --- | --- | --- | --- |
-| 0 | Nothing was due, or every step succeeded | none | — |
+| 0 | Nothing was due, or every step ran. A run that ended `KILLED` or `BLOCKED` without raising also exits 0 | none | the run's `status` line ([the daily check](operate-paper-trading.md#1-the-daily-check)) |
 | 1 | A step failed, or the tick refused to run: unsynchronised clock, refused config, calendar run out (`CALENDAR_EXHAUSTED`), settings that did not load | yes | the dated log |
 | 2 | `run-due` refused the run (`BLOCKED` or `STOPPED`). Not retried. | yes, naming the code | `uv run stock-screener paper-ops status` and `paper-ops show-incidents` |
 | 3 | Another tick was still running, so this one ran nothing | yes | the earlier tick in the log |
