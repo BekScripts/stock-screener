@@ -44,8 +44,10 @@ gated operator command is the designed way back, and it is what is missing.
 
 ## What to change
 
-1. **`paper-ops incidents`** lists the runtime's incidents: id, severity,
-   status, reason code, opened time and whether it blocks. Local reads only.
+1. **Listing incidents already exists:** `paper-ops show-incidents`. Make sure
+   it shows each incident's id (the commands below need it), severity, status,
+   reason code, opened time and whether it blocks. Extend it if it does not;
+   do not add a second listing command.
 2. **`paper-ops incident acknowledge --id <id>`** and **`paper-ops incident
    resolve --id <id> --note "<text>"`** call the existing store methods. The
    note is required and non-blank, and is recorded as the operator's. Nothing
