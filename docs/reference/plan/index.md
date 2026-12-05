@@ -29,7 +29,7 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T3](phase-1/P1-T3-deployment-plan-command.md) | A read-only command that stages a deployment for review | agent | — | merged (#39) |
 | [P1-T4](phase-1/P1-T4-deployment-install-command.md) | A command that installs a reviewed deployment and rebinds (revised 2026-12-02: V1 → V4 by `revise_deployment`) | agent | P1-T3 | merged (#42) |
 | [P1-T5](phase-1/P1-T5-durable-order-record.md) | Record orders and fills durably; compare the journal | agent | P1-T1 | merged (#47) |
-| [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the Linux operations machine (revised 2026-12-03) | agent | P1-T2 | approved (#51) |
+| [P1-T6](phase-1/P1-T6-scheduler-kit.md) | A scheduler kit for the Linux operations machine (revised 2026-12-03) | agent | P1-T2 | merged (#51) |
 | [P1-T7](phase-1/P1-T7-operator-runbook.md) | The operator runbook | agent | P1-T4, P1-T6 | blocked |
 | [P1-T8](phase-1/P1-T8-end-to-end-cycle-test.md) | An end-to-end simulated cycle; one accounting version throughout | agent | P1-T1 | merged (#35) |
 | [P1-T9](phase-1/P1-T9-run-due-refusals.md) | `run-due` reports a strategy refusal as a blocked run, with its cause | agent | P1-T2 | merged (#38) |
@@ -37,7 +37,9 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T11](phase-1/P1-T11-draft-the-deployment-grant.md) | Draft the strategy grant for a staged universe | agent | P1-T3 | merged (#44) |
 | [P1-T12](phase-1/P1-T12-pin-the-risk-policy.md) | Pin the risk policy at composition | agent | P1-T4 | merged (#46) |
 | [P1-T13](phase-1/P1-T13-pace-venue-requests.md) | Pace venue requests under the account rate limit | agent | P1-T5 | merged (#49) |
-| [P1-T14](phase-1/P1-T14-run-due-on-the-operational-calendar.md) | `run-due` finds its slots on the operational calendar | agent | P1-T6 | ready after #51 |
+| [P1-T14](phase-1/P1-T14-run-due-on-the-operational-calendar.md) | `run-due` finds its slots on the operational calendar | agent | P1-T6 | merged (#53) |
+| [P1-T15](phase-1/P1-T15-operator-resume-and-incident-resolution.md) | Operator resume and incident resolution (blocks P2-T5) | agent | P1-T14 | ready |
+| [P1-T16](phase-1/P1-T16-report-every-run-that-did-not-complete.md) | Report every run that did not complete; a kill says what it does | agent | P1-T15 | ready after P1-T15 |
 
 ### Follow-ups found in review
 
@@ -58,6 +60,9 @@ Each becomes a task when it is scheduled.
 | F-10 | #49 (P1-T13) | The window check counts order submissions only, not the reads before them. About a minute of margin at 183 orders; harmless today. |
 | F-11 | #51 (P1-T6) | The operational calendar ends 2027-03-31; after it every tick fails `CALENDAR_EXHAUSTED`. Schedule a task to extend it in February. |
 | F-12 | #51 (P1-T6) | The forward-test capture commands have no clock times, so the tick cannot run them. P1-T7 now covers the manual steps for 2026-12-31. |
+| F-13 | #54 (P1-T7) | Four listed reason codes have no production raiser (`OPERATIONS_RUN_IDENTITY_MISMATCH`, `OPERATIONS_AUTHORITY_EXCEEDED`, `VENUE_FALLBACK_NOT_AUTHORIZED`, `SOAK_ACTIVATION_PRECONDITION_FAILED`). The runbook marks them. |
+| F-14 | #54 (P1-T7) | A blocked run is final for its slot (`RUN_ALREADY_COMPLETED`), so a transient block at 16:00 loses that month's decision even with time left in the window. Whether a retry inside the window is allowed is an owner decision. |
+| F-15 | #54 (P1-T7) | **Due before 2026-12-31.** The forward-test capture refuses `COMMIT_DRIFT` if HEAD moved since it was armed, while the paper runtime needs current `main`. The orchestrator specifies how both run (likely a separate clone pinned at the armed commit). |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
@@ -70,7 +75,7 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-28**.
 | [P2-T2](phase-2/P2-T2-time-the-daily-data-run.md) | Time the daily data run on the real universe | owner | — | blocked |
 | [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3, P1-T11, P2-T1 | blocked |
 | [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
-| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P1-T9, P1-T14, P2-T1, P2-T4 | blocked |
+| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P1-T9, P1-T14, P1-T15, P1-T16, P2-T1, P2-T4 | blocked |
 | [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |
 
 ## [Phase 3 — The first paper cycle](phase-3/index.md)
