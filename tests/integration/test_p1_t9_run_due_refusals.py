@@ -318,13 +318,19 @@ def test_external_paper_run_due_is_still_stopped_by_the_gate_first(
 ) -> None:
     # P1-T2's behaviour, unchanged: the presence gate blocks the run, the
     # planner is never called, so no strategy refusal reaches the journal.
+    # Since P1-T16 the blocked run is reported in the run status's own line,
+    # naming the gates that refused, rather than exiting 0 with none.
     run = run_due_command(
         paper_runtime, monkeypatch, tmp_path, mode="EXTERNAL_PAPER", reader=stored_reader(session)
     )
 
     details = [entry.detail for entry in run_journal(paper_runtime.root)]
     assert "status      : BLOCKED" in run.output
-    assert run.refusal_lines == []
+    assert run.exit_code == 1
+    assert run.refusal_lines == [
+        "BLOCKED: BLOCKED: REQUIRED_INPUTS_PRESENT: REQUIRED_OPERATIONAL_INPUT_MISSING; "
+        "REQUIRED_INPUTS_FRESH: STALE_OPERATIONAL_INPUT"
+    ]
     assert not any("STRATEGY_INPUT_INCOMPLETE" in detail for detail in details)
     assert "status BLOCKED" in details
 

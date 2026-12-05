@@ -112,13 +112,15 @@ coordinator ends every run `KILLED` while the switch is not `ACTIVE`, in
 itself returns `RECONCILED`, and only with no blocking incident open. It does
 not arm. The real runtime, `KILLED / CONTROL_STATE_UNVERIFIABLE` today, still
 has to be taken through it for P2-T5. A resolved incident that recurs is now
-reopened rather than crashing the run. Two smaller gaps found with it are still
-open:
+reopened rather than crashing the run.
 
-- A run that ends `KILLED` or `BLOCKED` without raising makes `run-due` exit 0,
-  so the tick logs `ok` and sends no alert.
-- `paper-ops kill` cancels no order at the venue, although its output says the
-  coordinator attempts it.
+**Every run that did not complete now alerts, and a kill says what it does**
+(P1-T16, built, not yet run on the real runtime). A run that ends `BLOCKED`,
+`KILLED`, `PAUSED` or `MISSED` makes `run-due` exit 1 with one
+`BLOCKED: <status>: <reason>` line, so the tick alerts once instead of logging
+`ok`. `paper-ops kill` and the docs now say it cancels nothing at the venue,
+which is what it does. No cancellation was added. Retrying a blocked slot within
+its window is an owner decision (F-14).
 
 The day-to-day procedure, and every reason code with a first action, is in the
 [operator runbook](../how-to/operate-paper-trading.md).

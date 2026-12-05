@@ -293,6 +293,32 @@ def test_a_block_calls_the_alert_command_once_naming_its_code(harness: Harness) 
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("status", ["BLOCKED", "KILLED", "PAUSED", "MISSED"])
+def test_a_run_that_did_not_complete_alerts_once_naming_its_status(
+    harness: Harness, status: str
+) -> None:
+    # P1-T16: `run-due` reports a run that ended without completing as
+    # `BLOCKED: <status>: <reason>` after its summary, and exits 1.
+    _with_alerts(harness)
+    harness.commands.scripts["paper-ops"] = (
+        [OBSERVED, f"  status      : {status}", f"BLOCKED: {status}: {status}: OPERATOR_KILL"],
+        1,
+    )
+
+    code = harness.run()
+
+    assert (code, len(harness.alerts.sent), harness.commands.names) == (
+        tick.EXIT_BLOCKED,
+        1,
+        ["run-due"],
+    )
+    assert (
+        f"BLOCKED: run-due BLOCKED {status} on the SESSION_OBSERVATION slot"
+        in (harness.alerts.sent[0][1])
+    )
+
+
+@pytest.mark.integration
 def test_a_block_is_never_retried_in_the_same_tick(harness: Harness) -> None:
     harness.commands.scripts["paper-ops"] = (["BLOCKED: STRATEGY_REFUSED: no scores"], 1)
 

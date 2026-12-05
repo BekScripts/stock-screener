@@ -8750,9 +8750,8 @@ def paper_ops_kill_command(
         typer.Option(
             "--confirm",
             help=(
-                "Required. Blocks new submissions durably and then attempts to "
-                "cancel open orders this system can prove it placed. It never "
-                "liquidates a position and never touches an unknown order."
+                "Required. Durably stops every later run and submission from "
+                "starting. It cancels nothing at the venue and liquidates nothing."
             ),
         ),
     ] = False,
@@ -8760,24 +8759,28 @@ def paper_ops_kill_command(
 ) -> None:
     """Stop paper operations, durably, without trading.
 
-    The local state is written and verified **before** the venue is contacted,
-    so a provider outage cannot prevent the system from becoming killed.
+    Writes and verifies the local kill state, and contacts no venue, so a
+    provider outage cannot prevent the system from becoming killed. It cancels
+    no order: an order already at the venue stays there until it fills, expires
+    or is cancelled in the broker's own dashboard.
     """
     from stock_screener.paper_operations import SystemClock
 
     _bootstrap()
     if not confirm:
         typer.echo(
-            "refusing without --confirm: this durably stops paper operations and "
-            "cancels orders this system placed. It liquidates nothing."
+            "refusing without --confirm: this durably stops every later run and "
+            "submission. It cancels nothing at the venue and liquidates nothing."
         )
         raise typer.Exit(code=1)
     _, kill, _, _ = _paper_ops_stores()
     switch = kill.kill(clock=SystemClock(), reason_code="OPERATOR_KILL", detail=reason)
     typer.echo(f"KILLED ({switch.reason_code}) — recorded locally and verified.")
-    typer.echo("  new submissions      : blocked")
-    typer.echo("  owned open orders    : cancellation is attempted by the coordinator")
-    typer.echo("  unknown orders       : never touched")
+    typer.echo("  later runs           : end KILLED before any submission")
+    typer.echo("  new submissions      : blocked, re-checked before every order")
+    typer.echo("  orders at the venue  : left as they are. Nothing is sent to the venue")
+    typer.echo("                         by a kill. Cancel one in the broker's dashboard")
+    typer.echo("                         if it needs cancelling")
     typer.echo("  positions            : never liquidated")
     typer.echo("  resuming             : paper-ops resume, which needs a clean reconciliation")
 
@@ -9836,6 +9839,45 @@ def paper_ops_run_due_command(
         typer.echo(f"  implies exit: {planner.outcome.implies_liquidation}")
         if planner.outcome.detail:
             typer.echo(f"  detail      : {planner.outcome.detail}")
+    unfinished = _unfinished_run_line(outcome.report)
+    if unfinished is not None:
+        # A run that did not complete is a refusal, whether or not anything
+        # raised: exiting 0 here is how a killed runtime logged `ok` every tick
+        # and reached nobody's phone.
+        typer.echo(unfinished)
+        raise typer.Exit(code=1)
+
+
+#: The run statuses that mean the run did its job. Every other status exits 1.
+_COMPLETED_RUN_STATUSES = frozenset(
+    {"COMPLETED_NO_ACTION", "COMPLETED_PAPER_EXECUTION", "COMPLETED_OBSERVE_ONLY"}
+)
+
+#: The statuses a gate or the control state stopped, reported as P1-T9's refusals.
+_REFUSED_RUN_STATUSES = frozenset({"BLOCKED", "KILLED", "PAUSED", "MISSED"})
+
+
+def _unfinished_run_line(report: Any) -> str | None:
+    """The one line that reports a run which did not complete, or `None`.
+
+    The status and reason are the run report's own. `BLOCKED`, `KILLED`,
+    `PAUSED` and `MISSED` take P1-T9's form, `BLOCKED: <status>: <reason>`,
+    which the scheduler tick alerts on once as a block. Any other status that
+    is not `COMPLETED_*` is reported as `FAILED:`, which the tick treats as a
+    failure.
+
+    Args:
+        report: The run's `PaperOperationsRunReport`.
+
+    Returns:
+        The line, or `None` for a completed run.
+    """
+    status = str(report.status)
+    if status in _COMPLETED_RUN_STATUSES:
+        return None
+    prefix = "BLOCKED" if status in _REFUSED_RUN_STATUSES else "FAILED"
+    reason = "; ".join(str(blocker) for blocker in report.blockers)
+    return f"{prefix}: {status}" + (f": {reason}" if reason else "")
 
 
 def _runtime_bundle_reader(settings: Settings) -> Any:
