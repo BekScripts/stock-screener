@@ -99,6 +99,18 @@ collapsed into it, because there may be a working order nobody is tracking.
 clean three-way reconciliation, no open blocking incident and no unresolved
 owned order. `RunState.KILLED` has no outgoing edge in the transition table.
 
+`paper-ops resume` is the one command that asks it (P1-T15). It establishes each
+condition itself, at that moment and never from a flag. The bound ledgers must
+verify, the paper venue must be proven, and one reconciliation run then must
+return `RECONCILED`: `PENDING_SETTLEMENT`, any break, an unreadable book and an
+unreachable venue all refuse. Blocking incidents are counted from the store. It
+reads the venue and sends no mutating request, because it composes no submission
+authority and no request audit. Without `--confirm` it writes nothing. With it,
+it writes `ACTIVE` with `OPERATOR_RESUMED` and reads it back. A root with no
+kill-switch record is resumed the same way as a killed one. Resuming does not
+arm. A run is a new run, never the killed one resumed: the transition table is
+unchanged, and nothing on the run path calls `activate`.
+
 `disarm` is the narrower action again: it blocks future scheduled runs, cancels
 nothing and touches no position.
 
@@ -199,7 +211,9 @@ input is not fresh either: it cannot be trusted to describe the present.
 
 `APPEND_ONLY_INCIDENTS_NO_AUTO_REPAIR_V1`. An incident id is *derived* from the
 condition it describes, so re-detecting the same problem appends to one incident
-rather than opening a hundred copies that read as a hundred problems.
+rather than opening a hundred copies that read as a hundred problems. A
+re-detection keeps the incident's status, except that a resolved incident found
+again is reopened: the operator settled it and the condition came back.
 
 Status is derived from the history rather than stored, so there is no mutable
 field that could disagree with the record of how it got there. An automatic
@@ -212,6 +226,10 @@ that clears its own alarms has no alarms.
 | `WARNING` | no | no |
 | `BLOCKING` | yes | no |
 | `CRITICAL` | yes | yes |
+
+Only `paper-ops incident resolve` resolves an incident, with a required note
+recorded as the operator's. `paper-ops incident acknowledge` records that it was
+seen and leaves it blocking. Nothing on the run path calls either.
 
 `CRITICAL_AUTO_KILL_REASONS` is frozen and short: account mismatch, paper
 environment not proven, live trading not authorised, ledger integrity failure,
@@ -272,6 +290,9 @@ stock-screener paper-ops disarm --reason "end of day"
 stock-screener paper-ops pause
 stock-screener paper-ops kill --confirm
 stock-screener paper-ops show-incidents
+stock-screener paper-ops incident acknowledge --id <incident-id>
+stock-screener paper-ops incident resolve --id <incident-id> --note "what was done"
+stock-screener paper-ops resume [--confirm]
 stock-screener paper-ops verify-journal
 ```
 

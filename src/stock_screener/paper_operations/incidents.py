@@ -335,6 +335,10 @@ class IncidentStore:
     ) -> OperationalIncident:
         """Open an incident, or append a re-detection to an existing one.
 
+        A re-detection keeps the incident's status, except that a resolved
+        incident found again is reopened: the operator settled it, and the
+        condition came back.
+
         Args:
             clock: The operational clock.
             reason_code: What was found.
@@ -355,12 +359,21 @@ class IncidentStore:
         existing = self.get(incident_id)
         now = clock.iso()
         if existing is not None:
+            # A condition an operator resolved and the system then found again
+            # is open again. Carrying the `RESOLVED` status forward would be an
+            # automatic resolution — refused for a blocking incident, so the run
+            # that found it would raise instead of recording it — and for a
+            # milder one would hide a recurrence behind a closed incident.
+            reopened = existing.status is IncidentStatus.RESOLVED
             incident = existing.with_event(
                 IncidentEvent(
-                    status=existing.status,
+                    status=IncidentStatus.OPEN if reopened else existing.status,
                     at=now,
                     actor="AUTOMATIC",
-                    note=f"re-detected: {detail}" if detail else "re-detected",
+                    note=(
+                        ("reopened, re-detected after resolution" if reopened else "re-detected")
+                        + (f": {detail}" if detail else "")
+                    ),
                     evidence_fingerprint=remote_evidence_fingerprint,
                 )
             )

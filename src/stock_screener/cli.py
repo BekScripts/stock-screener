@@ -8779,7 +8779,7 @@ def paper_ops_kill_command(
     typer.echo("  owned open orders    : cancellation is attempted by the coordinator")
     typer.echo("  unknown orders       : never touched")
     typer.echo("  positions            : never liquidated")
-    typer.echo("  resuming             : needs reconciliation and an explicit re-arm")
+    typer.echo("  resuming             : paper-ops resume, which needs a clean reconciliation")
 
 
 @paper_ops_app.command("show-incidents")
@@ -8797,13 +8797,241 @@ def paper_ops_show_incidents_command(
         return
     typer.echo("")
     for incident in rows:
-        typer.echo(f"  [{incident.severity:8}] {incident.incident_id}  {incident.reason_code}")
-        typer.echo(f"      status  : {incident.status}")
-        typer.echo(f"      detected: {incident.detected_at}")
-        if incident.detail:
-            typer.echo(f"      detail  : {incident.detail}")
+        _echo_incident(incident)
     typer.echo("")
     typer.echo("  incidents are reported and gating. Nothing here repairs anything.")
+
+
+@paper_ops_app.command("resume")
+def paper_ops_resume_command(
+    confirm: Annotated[
+        bool,
+        typer.Option(
+            "--confirm",
+            help=(
+                "Write ACTIVE if the resume gate passes. Without it the command "
+                "prints what it found and what it would do, and changes nothing."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Take the kill switch from KILLED or PAUSED back to ACTIVE, through the gate.
+
+    The gate is `require_resume_authorized`. Its evidence is gathered here, now,
+    and never taken from a flag: the bound records must verify, the paper venue
+    must be proven and reconcile as RECONCILED, no blocking incident may be
+    open, and no owned order may be unresolved at the venue. A runtime with no
+    kill-switch record is resumed exactly like a killed one.
+
+    Reads the venue and sends nothing that could change it. Does not arm.
+    """
+    from stock_screener.paper_operations import KillState, OperationsError, SystemClock
+    from stock_screener.paper_runtime import (
+        RuntimeBindingError,
+        active_binding,
+        authorize_resume,
+        gather_resume_evidence,
+        resume_operations,
+    )
+    from stock_screener.paper_runtime.composition import compose_reconciliation
+
+    settings = _bootstrap()
+    root = _operations_root()
+    arming, kill, _, _ = _paper_ops_stores()
+    switch = kill.current()
+    if switch.state is KillState.ACTIVE:
+        typer.echo(f"control state is already ACTIVE ({switch.reason_code}); nothing to resume.")
+        typer.echo("Nothing was changed.")
+        return
+
+    try:
+        binding = active_binding(root)
+        composition = compose_reconciliation(settings=settings, root=root, binding=binding)
+    except (ExecutionError, RuntimeBindingError) as exc:
+        typer.echo(f"STOPPED: {exc}")
+        typer.echo("Nothing was changed.")
+        raise typer.Exit(code=1) from exc
+    try:
+        evidence = gather_resume_evidence(root=root, environment=composition.environment)
+    except OperationsError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        typer.echo("Nothing was changed.")
+        raise typer.Exit(code=1) from exc
+    finally:
+        composition.close()
+
+    typer.echo("")
+    typer.echo("  RESUME EVIDENCE (read now; nothing sent that could change the account)")
+    for label, value in evidence.lines():
+        typer.echo(f"    {label:28}: {value}")
+    typer.echo("")
+
+    try:
+        authorize_resume(root=root, evidence=evidence)
+    except OperationsError as exc:
+        typer.echo(f"REFUSED: {exc}")
+        for reason in evidence.refusal_reasons():
+            typer.echo(f"  - {reason}")
+        typer.echo("Nothing was changed.")
+        raise typer.Exit(code=1) from exc
+    if not evidence.reconciled or evidence.blocking_incidents:
+        # Only reachable from PAUSED: the gate demands its conditions to leave a
+        # kill, and a pause is the narrower stop it lets go without them. Said
+        # out loud rather than left for the operator to infer.
+        typer.echo(
+            f"  note: the gate does not require these to leave {evidence.kill_state}; "
+            "they still block every run until they are cleared:"
+        )
+        for reason in evidence.refusal_reasons():
+            typer.echo(f"  - {reason}")
+        typer.echo("")
+
+    if not confirm:
+        typer.echo(
+            f"  would resume: {evidence.kill_state} -> ACTIVE (OPERATOR_RESUMED). "
+            "Nothing was changed; run again with --confirm."
+        )
+        _echo_resume_does_not_arm(arming)
+        return
+
+    try:
+        resumed = resume_operations(
+            root=root,
+            evidence=evidence,
+            clock=SystemClock(),
+            account_binding_fingerprint=binding.account_binding_fingerprint,
+        )
+    except OperationsError as exc:
+        typer.echo(f"REFUSED: {exc}")
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        f"  RESUMED: {evidence.kill_state} -> {resumed.state} ({resumed.reason_code}), "
+        "written, read back and verified."
+    )
+    _echo_resume_does_not_arm(arming)
+
+
+def _echo_resume_does_not_arm(arming: Any) -> None:
+    """Say that resuming does not arm, and whether an arm is in force.
+
+    Args:
+        arming: The arming store.
+    """
+    try:
+        grant = arming.current()
+    except Exception:
+        grant = None
+    armed = f"armed for {grant.allowed_mode} ({grant.authorization_id})" if grant else "NOT armed"
+    typer.echo(f"  arming: resume does not arm. The runtime is {armed}.")
+    typer.echo(
+        "          Arming is its own step: paper-ops arm --confirm --mode <MODE> --id <name>"
+    )
+
+
+incident_app = typer.Typer(
+    help=(
+        "Acknowledge or resolve an operational incident. Only an operator does "
+        "either: nothing on the run path acknowledges or resolves an incident."
+    ),
+    no_args_is_help=True,
+)
+paper_ops_app.add_typer(incident_app, name="incident")
+
+
+def _echo_incident(incident: Any) -> None:
+    """Print one incident, as `show-incidents` does.
+
+    Args:
+        incident: The `OperationalIncident`.
+    """
+    typer.echo(f"  [{incident.severity:8}] {incident.incident_id}  {incident.reason_code}")
+    typer.echo(f"      status  : {incident.status}")
+    typer.echo(f"      opened  : {incident.detected_at}")
+    typer.echo(f"      blocks  : {'yes' if incident.blocks_submission else 'no'}")
+    if incident.detail:
+        typer.echo(f"      detail  : {incident.detail}")
+    last = incident.history[-1] if incident.history else None
+    if last is not None and last.actor == "OPERATOR":
+        typer.echo(
+            f"      operator: {last.status} at {last.at}" + (f": {last.note}" if last.note else "")
+        )
+
+
+def _operator_incident_event(incident_id: str, *, resolve: bool, note: str) -> None:
+    """Acknowledge or resolve one incident as the operator.
+
+    Args:
+        incident_id: Which incident.
+        resolve: Resolve it, rather than acknowledge it.
+        note: What the operator says. Required and non-blank to resolve.
+
+    Raises:
+        typer.Exit: With code 1 on a refusal; nothing is written then.
+    """
+    from stock_screener.paper_operations import IncidentStatus, OperationsError, SystemClock
+
+    _bootstrap()
+    _, _, incidents, _ = _paper_ops_stores()
+    if resolve and not note.strip():
+        typer.echo(
+            "REFUSED: a resolution needs --note saying what was done. Resolving is the "
+            "only way a blocking incident stops blocking, so it is never recorded "
+            "without one. Nothing was changed."
+        )
+        raise typer.Exit(code=1)
+    try:
+        existing = incidents.get(incident_id)
+    except OperationsError as exc:
+        typer.echo(f"STOPPED: {exc}")
+        raise typer.Exit(code=1) from exc
+    if existing is None:
+        typer.echo(
+            f"STOPPED: there is no incident {incident_id!r}. `paper-ops show-incidents "
+            "--all` lists them. Nothing was changed."
+        )
+        raise typer.Exit(code=1)
+    if existing.status is IncidentStatus.RESOLVED:
+        typer.echo(f"STOPPED: {incident_id} is already RESOLVED. Nothing was changed.")
+        raise typer.Exit(code=1)
+    clock = SystemClock()
+    if resolve:
+        incident = incidents.resolve(incident_id, clock=clock, note=note.strip())
+    else:
+        incident = incidents.acknowledge(incident_id, clock=clock, note=note.strip())
+    typer.echo("")
+    _echo_incident(incident)
+    typer.echo("")
+
+
+@incident_app.command("acknowledge")
+def paper_ops_incident_acknowledge_command(
+    incident_id: Annotated[
+        str, typer.Option("--id", help="The incident's id, as show-incidents prints it.")
+    ],
+    note: Annotated[str, typer.Option("--note", help="Optional: what you have seen.")] = "",
+) -> None:
+    """Record that you have seen an incident. It stays open and still blocks."""
+    _operator_incident_event(incident_id, resolve=False, note=note)
+
+
+@incident_app.command("resolve")
+def paper_ops_incident_resolve_command(
+    incident_id: Annotated[
+        str, typer.Option("--id", help="The incident's id, as show-incidents prints it.")
+    ],
+    note: Annotated[
+        str,
+        typer.Option(
+            "--note",
+            help="Required: what was found and done. Recorded as yours, with the time.",
+        ),
+    ],
+) -> None:
+    """Record that you have settled an incident. It stops blocking.
+
+    If the condition is found again, the next run reopens the same incident.
+    """
+    _operator_incident_event(incident_id, resolve=True, note=note)
 
 
 @paper_ops_app.command("verify-journal")

@@ -389,7 +389,8 @@ def test_no_operational_cli_command_reads_the_origin_binding() -> None:
     source = (REPO_ROOT / "src" / "stock_screener" / "cli.py").read_text(encoding="utf-8")
 
     assert "RuntimeBindingStore(root).require()" not in source
-    assert source.count("binding = active_binding(root)") == 4
+    # run-due, runtime-status, runtime-smoke, soak arm-v2 and resume.
+    assert source.count("binding = active_binding(root)") == 5
 
 
 @pytest.mark.integration

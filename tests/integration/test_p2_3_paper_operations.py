@@ -1037,6 +1037,44 @@ def test_re_detecting_a_condition_touches_one_incident(tmp_path: Path) -> None:
     assert len(store.all()[0].history) == 3
 
 
+def _record_not_armed(store: IncidentStore, clock: FakeClock) -> Any:
+    return store.record(
+        clock=clock,
+        reason_code=Code.PAPER_OPERATIONS_NOT_ARMED,
+        severity=IncidentSeverity.BLOCKING,
+        subject="OPERATIONS_ARMED",
+        account_fingerprint=ACCOUNT,
+    )
+
+
+def test_a_resolved_incident_found_again_is_reopened(tmp_path: Path) -> None:
+    store = IncidentStore(tmp_path / ".operations")
+    clock = FakeClock.at(IN_WINDOW)
+    incident = _record_not_armed(store, clock)
+    store.resolve(incident.incident_id, clock=clock, note="armed it")
+
+    reopened = _record_not_armed(store, clock)
+
+    assert (reopened.incident_id, reopened.status) == (incident.incident_id, IncidentStatus.OPEN)
+    assert [(event.status, event.actor) for event in reopened.history] == [
+        (IncidentStatus.OPEN, "AUTOMATIC"),
+        (IncidentStatus.RESOLVED, "OPERATOR"),
+        (IncidentStatus.OPEN, "AUTOMATIC"),
+    ]
+    assert [row.incident_id for row in store.blocking()] == [incident.incident_id]
+
+
+def test_re_detecting_an_acknowledged_incident_keeps_it_acknowledged(tmp_path: Path) -> None:
+    store = IncidentStore(tmp_path / ".operations")
+    clock = FakeClock.at(IN_WINDOW)
+    incident = _record_not_armed(store, clock)
+    store.acknowledge(incident.incident_id, clock=clock, note="looking")
+
+    again = _record_not_armed(store, clock)
+
+    assert again.status is IncidentStatus.ACKNOWLEDGED
+
+
 def test_the_incident_store_exposes_no_repair_surface() -> None:
     from stock_screener.paper_operations import incidents
 

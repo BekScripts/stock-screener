@@ -242,6 +242,9 @@ stock-screener paper-ops disarm --reason "end of day"
 stock-screener paper-ops pause
 stock-screener paper-ops kill --confirm
 stock-screener paper-ops show-incidents
+stock-screener paper-ops incident acknowledge --id <incident-id>
+stock-screener paper-ops incident resolve --id <incident-id> --note "what was done"
+stock-screener paper-ops resume [--confirm]
 stock-screener paper-ops verify-journal
 ```
 
@@ -259,6 +262,14 @@ first, so a provider outage cannot prevent the system from stopping. It never
 liquidates a position and never touches an order it cannot prove it placed.
 `pause` is the narrower action — it blocks submissions and cancels nothing.
 `disarm` blocks future scheduled runs and cancels nothing either.
+
+`resume` takes the switch from `KILLED` or `PAUSED` to `ACTIVE` only through
+`require_resume_authorized`. It gathers its evidence when it runs: the bound
+ledgers verify, the paper venue is proven, one reconciliation returns
+`RECONCILED`, and no blocking incident is open. It sends no mutating request.
+Without `--confirm` it changes nothing, and it never arms. `incident resolve`
+needs a non-blank `--note`; it is the only way an incident stops blocking.
+`incident acknowledge` records that you saw it and leaves it blocking.
 
 Both `arm` and `kill` require `--confirm`. See
 [paper operations](paper-operations.md) for the full contract.
