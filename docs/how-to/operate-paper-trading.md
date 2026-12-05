@@ -14,13 +14,15 @@ Each reason code, time and command here is taken from the code or from the
 pages it links to. Where the code has no command for a step, this page says so
 rather than inventing one.
 
-!!! danger "Four things to know before anything else (as of 2026-12-04)"
+!!! danger "Four things to know before anything else (as of 2026-12-05)"
 
-    1. **No command takes the runtime out of `KILLED` or `PAUSED`.** Nothing in
-       the code ever sets the kill switch back to `ACTIVE`, and no command
-       acknowledges or resolves an incident. The real runtime is
-       `KILLED / CONTROL_STATE_UNVERIFIABLE` today, and while it is, every run
-       ends `KILLED` in either mode. See [Restarting](#4-restarting-after-a-halt).
+    1. **Only `paper-ops resume` takes the runtime out of `KILLED` or `PAUSED`,
+       and only through its gate.** It needs a clean reconciliation, run at the
+       moment you resume, and no open blocking incident. Incidents are resolved
+       one by one with `paper-ops incident resolve`. Nothing resumes or resolves
+       on its own. The real runtime is `KILLED / CONTROL_STATE_UNVERIFIABLE`
+       today, and until it is resumed every run ends `KILLED` in either mode.
+       See [Restarting](#4-restarting-after-a-halt).
     2. **A tick that exits 0 has not necessarily run cleanly.** When `run-due`
        finishes a run as `KILLED` or `BLOCKED` without raising an error, it
        prints `status : KILLED` (or `BLOCKED`) and exits 0. The tick logs `ok`
@@ -126,8 +128,8 @@ Points to know:
 | Action | Command | Blocks new orders | Cancels orders at the venue | Sells positions | Can be undone with a command |
 | --- | --- | --- | --- | --- | --- |
 | Disarm | `paper-ops disarm --reason "..."` | yes, from the next run | no | **no** | yes: `paper-ops arm` |
-| Pause | `paper-ops pause --reason "..."` | yes, immediately, before every order | no | **no** | **no** (see below) |
-| Kill | `paper-ops kill --confirm --reason "..."` | yes, immediately, before every order | **no** (see below) | **no** | **no** (see below) |
+| Pause | `paper-ops pause --reason "..."` | yes, immediately, before every order | no | **no** | yes: `paper-ops resume` (see below) |
+| Kill | `paper-ops kill --confirm --reason "..."` | yes, immediately, before every order | **no** (see below) | **no** | yes: `paper-ops resume`, only through its gate |
 | Turn the timers off | `sudo systemctl disable --now ...` (see [the scheduling how-to](schedule-paper-operations.md#8-turn-the-schedule-off)) | no tick starts | no | **no** | yes: `enable --now` |
 
 ```bash
@@ -146,13 +148,15 @@ another authorised decision may unwind it.
   disarm, and turn the timers off. Both are undone with a command.
 - **When something looks wrong** and you want no new order sent until it is
   understood, kill. The kill switch is re-read before every single order, so it
-  takes effect in the middle of a run. Today, a kill cannot be undone with a
-  command (point 1 at the top of this page), so the runtime stays stopped until
-  a resume command exists.
-- **Pause** blocks new orders the same way, and also cannot be undone with a
-  command today. The difference is only what is recorded: a pause says new
-  orders were to stop; a kill also says the runtime's open orders were to be
-  cancelled, which today's code does not do.
+  takes effect in the middle of a run. Leaving a kill needs `paper-ops resume`,
+  which refuses until the venue reconciles cleanly with the book and no blocking
+  incident is open.
+- **Pause** blocks new orders the same way. The differences are what is
+  recorded and how it is left. A pause says new orders were to stop; a kill also
+  says the runtime's open orders were to be cancelled, which today's code does
+  not do. `resume` leaves a pause without the reconciliation and incident
+  conditions a kill needs. It still shows them, and an open blocking incident
+  still blocks every run.
 
 **What a kill does not do today.** `kill` writes `KILLED` locally and verifies
 it before anything else, so a broker outage cannot prevent it. Nothing on the
@@ -162,29 +166,52 @@ filled.
 
 ## 4. Restarting after a halt
 
-### What the code supports today
+### What leaves each halt
 
-| Halt | Leave it with | Command exists |
+| Halt | Leave it with | What it needs |
 | --- | --- | --- |
-| Not armed, disarmed, or the grant expired | `paper-ops arm` for the mode | **yes** |
-| An open `BLOCKING` or `CRITICAL` incident | an operator resolution | **no** |
-| `PAUSED` | setting the kill switch to `ACTIVE` | **no** |
-| `KILLED`, `KILLED_WITH_UNRESOLVED_REMOTE_ORDER` | a recovery checked by `require_resume_authorized` (clean reconciliation, no open blocking incident, no unresolved order) | **no** |
+| Not armed, disarmed, or the grant expired | `paper-ops arm` for the mode | your decision to arm |
+| An open `BLOCKING` or `CRITICAL` incident | `paper-ops incident resolve --id <id> --note "..."` | the cause understood and dealt with; the note says how |
+| `KILLED`, `KILLED_WITH_UNRESOLVED_REMOTE_ORDER`, or no kill-switch record at all | `paper-ops resume --confirm` | a clean reconciliation run at that moment, no open blocking incident, and no owned order unresolved at the venue |
+| `PAUSED` | `paper-ops resume --confirm` | nothing more from the gate; open blocking incidents still block every run |
 | A blocked or missed run | nothing: it stays as recorded, and the next slot runs on its own | — |
 
-The resume check exists in the code (`KillSwitchStore.require_resume_authorized`)
-but no command calls it, and nothing calls `KillSwitchStore.activate` outside the
-soak drills, which write to their own directory. Incidents can only be resolved
-through `IncidentStore.resolve`, which no command calls either.
+**How `resume` decides.** It checks, now, that:
 
-**Do not work around this by editing `.operations/kill_switch.json` or anything
-under `.operations/incidents/`.** Tell the orchestrator. Leaving `KILLED` needs a
-command that does not exist yet.
+- the records on disk are the runtime's bound ledgers and both verify;
+- the paper venue is reachable and is the bound paper account;
+- one reconciliation of the book with the venue returns `RECONCILED`.
+  `PENDING_SETTLEMENT` (orders not yet booked), any break, or a book that cannot
+  be read does not count.
+
+It then asks `require_resume_authorized` (the gate in the kill switch), which
+also refuses while a blocking incident is open or the kill recorded an owned
+order as unresolved. A refusal prints `REFUSED: KILL_RESUME_NOT_AUTHORIZED`
+followed by one line for each reason, and changes nothing.
+
+`resume` reads the venue. It sends nothing that could change the account.
+Without `--confirm` it prints what it found and what it would do, and writes
+nothing. With `--confirm` it writes `ACTIVE` with the reason `OPERATOR_RESUMED`,
+reads the record back and verifies it. **It does not arm.** Arming stays its
+own step.
+
+**Resolving an incident** is your statement that it is settled. The note is
+required, is recorded as yours with the time, and is kept in the incident's
+history. `paper-ops incident acknowledge --id <id>` records only that you have
+seen it; an acknowledged incident still blocks. If a run finds the same
+condition again, it reopens the same incident.
+
+**Do not work around any of this by editing `.operations/kill_switch.json` or
+anything under `.operations/incidents/`.** A hand edit either fails
+verification, which reads as killed, or passes and makes the record lie.
 
 ### The first start
 
-The real runtime is `KILLED / CONTROL_STATE_UNVERIFIABLE` and not armed. The
-steps below are everything an existing command can do. Stop at step 5.
+The real runtime is `KILLED / CONTROL_STATE_UNVERIFIABLE` and not armed. Every
+run so far ended `KILLED` and opened incidents, which have to be resolved before
+`resume` will pass. Do the steps between ticks, not around 09:35, 12:00 or
+16:00: a tick that runs while the runtime is still killed opens the incidents
+again.
 
 1. Read the state. Expect `kill state : KILLED (CONTROL_STATE_UNVERIFIABLE)` and
    `armed : False`:
@@ -218,12 +245,50 @@ steps below are everything an existing command can do. Stop at step 5.
    uv run stock-screener paper-ops arm --confirm --mode OBSERVE_ONLY --id <grant-name>
    ```
 
-5. **Leave `KILLED`: no command exists.** Stop and tell the orchestrator.
+5. List the open incidents, and send the list to the orchestrator:
 
-What happens if the timers run before step 5: each run evaluates health, records
-`CONTROL_STATE_UNVERIFIABLE` as a `CRITICAL` incident and writes the kill switch
-as `KILLED` with that reason. The run ends `status : KILLED` and the tick exits
-0. Each later run repeats it.
+   ```bash
+   uv run stock-screener paper-ops show-incidents
+   ```
+
+   Each one prints its id, severity, status, code, when it was opened and
+   whether it blocks. On the real runtime, expect incidents left by the killed
+   runs:
+   - `CONTROL_STATE_UNVERIFIABLE` (`CRITICAL`): no kill-switch record existed;
+   - `PAPER_OPERATIONS_KILLED` (`BLOCKING`): the switch was not `ACTIVE`;
+   - `PAPER_OPERATIONS_NOT_ARMED` (`BLOCKING`): if any run happened before
+     step 4.
+
+   Any other code is a real finding: look it up in [Reason codes](#reason-codes)
+   and agree it with the orchestrator before resolving it.
+
+6. Resolve each one you have agreed is explained, saying why:
+
+   ```bash
+   uv run stock-screener paper-ops incident resolve --id <incident-id> --note "first start: no control record existed before resume"
+   ```
+
+7. See what `resume` would do. Expect `reconciliation : RECONCILED`,
+   `open blocking incidents : 0` and
+   `would resume: KILLED -> ACTIVE (OPERATOR_RESUMED)`:
+
+   ```bash
+   uv run stock-screener paper-ops resume
+   ```
+
+   If it prints `REFUSED`, nothing changed. Each `-` line under it names one
+   reason. Deal with those, or send them to the orchestrator.
+
+8. Resume. Expect `RESUMED: KILLED -> ACTIVE (OPERATOR_RESUMED), written, read
+   back and verified`:
+
+   ```bash
+   uv run stock-screener paper-ops resume --confirm
+   ```
+
+9. Check with `paper-ops status` that `kill state` is `ACTIVE` and `armed` is
+   `True`. After the next tick, run [the daily check](#1-the-daily-check). The
+   run's `status` must not be `KILLED`.
 
 ### After a halt
 
@@ -242,9 +307,14 @@ as `KILLED` with that reason. The run ends `status : KILLED` and the tick exits
    before changing anything.
 4. Fix the cause with the command its row names, if it names one.
 5. If the halt was a disarm or an expired grant, re-arm (step 4 of the first
-   start). If it was a kill, a pause or a blocking incident, stop: no command
-   leaves it today.
-6. Let the next tick run. Do not start `run-due` for a slot that already ran.
+   start).
+6. Resolve each incident whose cause is settled, with a note (step 6 of the
+   first start). Leave unresolved any you cannot yet explain.
+7. If the switch is `KILLED` or `PAUSED`, run `resume` without `--confirm`,
+   read what it found, then run it with `--confirm` (steps 7 and 8 of the first
+   start). If it refuses, the runtime stays stopped. That is the gate working,
+   not a fault to work around.
+8. Let the next tick run. Do not start `run-due` for a slot that already ran.
 
 ## 5. The forward test's manual steps
 
@@ -423,7 +493,9 @@ From the [task protocol](../reference/plan/protocol.md):
 | **Implementing agent** | a Claude Code session started for one plan task | Changes code through one pull request. Never touches the real runtime. |
 
 A new number nobody approved (a limit, a window, a threshold), an arm, a mode
-change and anything on the paper account are the owner's decisions.
+change, resolving an incident, a resume and anything on the paper account are
+the owner's decisions. The orchestrator explains an incident before the owner
+resolves it.
 
 ## Reason codes
 
@@ -480,8 +552,9 @@ does not stop the run, but the incident is still recorded.
 
 | Code | Means | First action |
 | --- | --- | --- |
-| `OPERATOR_KILL` | you ran `paper-ops kill` | none: it is your own kill. No command leaves it today |
-| `OPERATOR_PAUSE` | you ran `paper-ops pause` | none: it is your own pause. No command leaves it today |
+| `OPERATOR_KILL` | you ran `paper-ops kill` | when the cause is understood, `paper-ops resume` (see [Restarting](#4-restarting-after-a-halt)) |
+| `OPERATOR_PAUSE` | you ran `paper-ops pause` | when the cause is understood, `paper-ops resume` |
+| `OPERATOR_RESUMED` | you ran `paper-ops resume --confirm` and its gate passed; the switch is `ACTIVE` | none. Resuming does not arm: check `armed` in `paper-ops status` |
 | `OPERATOR_ARMED` | the default reason for setting the switch `ACTIVE`; written only by the soak drills, in their own directory | none |
 | `DRILL_KILL` | a soak drill's kill, written in the drill's own directory, never the runtime's | none |
 | `KILL_COMPLETE` | a kill after which every owned order was proven terminal. No runtime code writes it today | none |
@@ -491,7 +564,7 @@ does not stop the run, but the incident is still recorded.
 | `LEDGER_INTEGRITY_FAILURE` | **critical, kills.** The accounting ledger does not verify | escalate |
 | `EXECUTION_JOURNAL_INTEGRITY_FAILURE` | **critical, kills.** The execution journal does not verify | escalate |
 | `DUPLICATE_ACCOUNTING_FILL` | **critical, kills.** A fill would be booked twice | escalate |
-| `CONTROL_STATE_UNVERIFIABLE` | **critical, kills.** The kill switch record is missing or unreadable, so the runtime treats itself as killed. This is the real runtime's state today | see [Restarting](#4-restarting-after-a-halt). Do not create or edit the file by hand |
+| `CONTROL_STATE_UNVERIFIABLE` | **critical, kills.** The kill switch record is missing or unreadable, so the runtime treats itself as killed. This is the real runtime's state today | follow [the first start](#the-first-start): resolve the incidents, then `paper-ops resume`. Do not create or edit the file by hand |
 
 ### Operations refusals
 
@@ -508,7 +581,7 @@ command.
 | `PAPER_OPERATIONS_KILLED` | the kill switch is `KILLED` | see [Restarting](#4-restarting-after-a-halt) |
 | `PAPER_OPERATIONS_PAUSED` | the kill switch is `PAUSED` | see [Restarting](#4-restarting-after-a-halt) |
 | `KILLED_WITH_UNRESOLVED_REMOTE_ORDER` | killed, and an owned order's fate at the venue is unknown. No runtime code records it today | escalate. Do not touch the order in the broker's site |
-| `KILL_RESUME_NOT_AUTHORIZED` | a resume was refused: no clean reconciliation, an open blocking incident, or an unresolved order. No command asks for a resume today | escalate |
+| `KILL_RESUME_NOT_AUTHORIZED` | `paper-ops resume` was refused: no clean reconciliation, an open blocking incident, an unresolved owned order, or the switch changed while it was checking. Nothing was changed | read the `-` lines under the refusal; resolve explained incidents; escalate a reconciliation that is not `RECONCILED` |
 | `OPERATIONS_RUN_NOT_DUE` | no slot is due at this instant | none |
 | `MISSED_OPERATIONAL_RUN` | the slot's window closed before `run-due` looked; nothing is run late | none: check why the tick did not run (machine off, timer disabled) |
 | `OPERATIONS_SESSION_NOT_ELIGIBLE` | no scheduled slot is open at this instant | none, unless a tick reported it during a slot: then escalate |
@@ -528,7 +601,7 @@ command.
 | `BLOCKED_RECONCILIATION_BREAK` | the book and the account disagree, or an order or position is unexplained | escalate. Do not trade by hand to make them agree |
 | `BLOCKED_REMOTE_STATE_UNKNOWN` | an order's state at the venue is unresolved; the whole account is blocked | escalate |
 | `BLOCKED_LOCAL_INTEGRITY` | the execution journal or the accounting ledger does not verify | escalate |
-| `BLOCKED_OPEN_INCIDENT` | a blocking incident is open | run `paper-ops show-incidents` and look up its code |
+| `BLOCKED_OPEN_INCIDENT` | a blocking incident is open | run `paper-ops show-incidents` and look up its code; once its cause is settled, `paper-ops incident resolve` |
 | `OPERATIONS_STORE_INVALID` | an operations record names something that does not exist | escalate |
 | `OPERATIONS_PARTIAL_RECORD` | an operations record could not be read | escalate |
 | `OPERATIONS_JOURNAL_CHAIN_BROKEN` | the run journal's hash chain does not verify | escalate |

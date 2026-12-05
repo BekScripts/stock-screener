@@ -696,6 +696,33 @@ test names. The calendar and schedule are the commands' own.
 | `test_run_due_reads_no_benchmark_bar` | `run-due` never reads the benchmark calendar |
 | `test_an_instant_after_the_last_session_is_refused_as_calendar_exhausted` | the refusal is by New York date, at midnight after the last session |
 
+P1-T15 (added 2026-12-05) pins the operator's way back to `ACTIVE`, in
+`tests/integration/test_p1_t15_operator_resume.py`. The tests drive the real
+`paper-ops resume`, `paper-ops incident` and `paper-ops run-due` commands over a
+temporary root, with every request counted at a scripted venue.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_runtime_with_no_kill_switch_record_is_resumed_to_active` | a root with no record, a clean reconciliation and no incident is resumed to `ACTIVE` / `OPERATOR_RESUMED` by the operator |
+| `test_after_a_resume_the_next_observe_only_run_is_not_killed` | the next `OBSERVE_ONLY` run after a resume is `COMPLETED_OBSERVE_ONLY`, not `KILLED` |
+| `test_resume_is_refused_while_a_blocking_incident_is_open` | `KILL_RESUME_NOT_AUTHORIZED`, naming the incident; the switch unchanged |
+| `test_resume_is_refused_when_the_venue_holds_a_position_the_book_does_not` | a blocking break refuses |
+| `test_resume_is_refused_when_the_venue_cannot_be_reached` | an unreachable venue refuses, without rendering the transport's message |
+| `test_resume_is_refused_when_the_book_cannot_be_read` | an unreadable ledger refuses |
+| `test_resume_is_refused_while_owned_orders_are_unresolved_at_the_venue` | a kill that recorded an unresolved order refuses |
+| `test_only_a_clean_reconciliation_authorises_a_resume` | `PENDING_SETTLEMENT`, a break, an unreadable book, an unreachable or unproven venue and unverified records each refuse |
+| `test_without_confirm_resume_changes_nothing_on_disk` | a dry run writes nothing anywhere under the root |
+| `test_a_confirmed_resume_writes_only_the_kill_switch` | the kill-switch record is the only file a resume writes |
+| `test_resume_sends_no_mutating_request` | only `GET`s reach the venue, with and without `--confirm` |
+| `test_resolving_without_a_note_is_refused` | an empty or blank note resolves nothing |
+| `test_a_resolved_incident_records_the_operators_note_and_stops_blocking` | `RESOLVED`, the note and the operator recorded, and it no longer blocks |
+| `test_no_run_path_module_resumes_acknowledges_or_resolves` | no `paper_operations` or `paper_runtime` module outside the stores, the drills and `resume.py`, and not the tick, calls `activate`, `acknowledge` or `resolve` |
+| `test_a_run_due_never_reaches_the_operator_store_methods` | a `run-due` with those three methods made to fail never reaches them |
+
+`test_a_resolved_incident_found_again_is_reopened`, in
+`test_p2_3_paper_operations.py`, pins that a run re-detecting a resolved
+blocking incident reopens it rather than raising `INCIDENT_AUTO_REPAIR_NOT_AUTHORIZED`.
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

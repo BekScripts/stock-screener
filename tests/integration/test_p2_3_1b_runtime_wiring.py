@@ -850,7 +850,9 @@ def test_every_production_construction_of_the_environment_passes_a_mapping() -> 
         and getattr(node.func, "id", "") == "AlphaTraderPaperOperationsEnvironment"
     ]
 
-    assert len(constructions) == 3
+    # Two in the CLI, the run's in `compose_operations`, and the read-only
+    # one `paper-ops resume` reconciles through (`compose_reconciliation`).
+    assert len(constructions) == 4
     assert [
         name
         for name, node in constructions

@@ -38,7 +38,9 @@ from .composition import (
     AUDIT_DIRECTORY,
     PRODUCTION_COMPOSITION_VERSION,
     OperationsComposition,
+    ReconciliationComposition,
     compose_operations,
+    compose_reconciliation,
     composition_readiness,
 )
 from .decisions import (
@@ -189,6 +191,13 @@ from .resolver import (
     resolve_strategy,
     strategy_spec,
 )
+from .resume import (
+    OPERATOR_RESUMED,
+    ResumeEvidence,
+    authorize_resume,
+    gather_resume_evidence,
+    resume_operations,
+)
 from .risk_transformation import (
     RISK_AUTHORITY_RULE,
     RISK_TRANSFORMATION_VERSION,
@@ -227,6 +236,7 @@ __all__ = [
     "OPERATIONAL_EXECUTION_TIMING_VERSION",
     "OPERATIONAL_SCORE_AVAILABILITY_VERSION",
     "OPERATOR_INPUTS_VERSION",
+    "OPERATOR_RESUMED",
     "OWNER_APPROVAL_REQUIRED",
     "OWNER_APPROVED_PAPER_LIMITS",
     "OWNER_APPROVED_PAPER_LIMITS_V2",
@@ -284,6 +294,8 @@ __all__ = [
     "PolicyField",
     "RebindPlan",
     "RebindRecord",
+    "ReconciliationComposition",
+    "ResumeEvidence",
     "RiskPolicyCandidate",
     "RiskTransformation",
     "RiskTransformationRow",
@@ -303,9 +315,11 @@ __all__ = [
     "account_capability_from_mapping",
     "active_binding",
     "authored_risk_policy_body",
+    "authorize_resume",
     "bootstrap_paper_book",
     "bound_risk_policy_fingerprint",
     "compose_operations",
+    "compose_reconciliation",
     "composition_readiness",
     "deployable_strategy_versions",
     "deployment_capability",
@@ -314,6 +328,7 @@ __all__ = [
     "execution_timing_profile",
     "expire_pending_executions",
     "fractionable_universe",
+    "gather_resume_evidence",
     "install_deployment",
     "installed_symbol_mapping",
     "mapping_from_evidence",
@@ -338,6 +353,7 @@ __all__ = [
     "rebind_runtime",
     "record_missed_slot",
     "resolve_strategy",
+    "resume_operations",
     "revise_deployment",
     "revise_strategy",
     "risk_policy_candidate",

@@ -75,6 +75,25 @@ def _source_files() -> list[Path]:
     ]
 
 
+def _module_string_constants(tree: ast.Module) -> dict[str, str]:
+    """A module's top-level `NAME = "text"` assignments, annotated or not."""
+    constants: dict[str, str] = {}
+    for node in tree.body:
+        target: ast.expr | None = None
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        if (
+            isinstance(target, ast.Name)
+            and isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+        ):
+            constants[target.id] = value.value
+    return constants
+
+
 def _literal_reason_codes() -> set[str]:
     """Every code literal a kill or an incident is recorded with.
 
@@ -86,7 +105,9 @@ def _literal_reason_codes() -> set[str]:
     """
     found: set[str] = set()
     for path in _source_files():
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        constants = _module_string_constants(tree)
+        for node in ast.walk(tree):
             if isinstance(node, ast.keyword) and node.arg == "reason_code":
                 found |= {
                     leaf.value
@@ -94,6 +115,14 @@ def _literal_reason_codes() -> set[str]:
                     if isinstance(leaf, ast.Constant)
                     and isinstance(leaf.value, str)
                     and CODE_SHAPE.match(leaf.value)
+                }
+                # A code passed by name, such as `reason_code=OPERATOR_RESUMED`.
+                found |= {
+                    constants[leaf.id]
+                    for leaf in ast.walk(node.value)
+                    if isinstance(leaf, ast.Name)
+                    and leaf.id in constants
+                    and CODE_SHAPE.match(constants[leaf.id])
                 }
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 arguments = node.args
@@ -271,6 +300,7 @@ def test_the_collected_codes_span_every_source() -> None:
         "STRATEGY_NO_EXECUTION_SESSION",  # strategies.errors
         "DUPLICATE_ACCOUNTING_FILL",  # the critical kill set
         "OPERATOR_KILL",  # a literal reason the CLI kills with
+        "OPERATOR_RESUMED",  # a reason passed by name, the operator's resume
         "BROKER_ACCOUNT_MISMATCH",  # a literal reason a health check records
         "EXECUTION_JOURNAL_TRUNCATION_DETECTED",  # an execution code the runtime raises
     } <= set(CODES)
@@ -324,6 +354,9 @@ def test_the_runbook_shows_the_commands_an_operator_needs() -> None:
         ("paper-ops", "pause"),
         ("paper-ops", "disarm"),
         ("paper-ops", "arm"),
+        ("paper-ops", "resume"),
+        ("paper-ops", "incident", "acknowledge"),
+        ("paper-ops", "incident", "resolve"),
         ("prospective", "seal-predecision"),
         ("prospective", "capture-decision"),
         ("prospective", "capture-execution-reference"),

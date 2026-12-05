@@ -55,7 +55,9 @@ __all__ = [
     "AUDIT_DIRECTORY",
     "PRODUCTION_COMPOSITION_VERSION",
     "OperationsComposition",
+    "ReconciliationComposition",
     "compose_operations",
+    "compose_reconciliation",
     "composition_readiness",
 ]
 
@@ -261,7 +263,6 @@ def compose_operations(
     """
     from stock_screener.execution import fingerprint_of
     from stock_screener.execution.external import (
-        AlpacaPaperAdapter,
         AlpacaPaperPreflightRun,
         SubmissionIntentLog,
     )
@@ -382,8 +383,7 @@ def compose_operations(
     # declares which securities this runtime may route also declares how they
     # trade. The default stays whole-shares-only and is widened only by that
     # declaration.
-    venue_binding = _declared_binding(run.binding, mapping, binding=binding, capability=capability)
-    adapter = AlpacaPaperAdapter(transport=run.transport, binding=venue_binding, mapping=mapping)
+    adapter = _venue_adapter(run, mapping, binding=binding, capability=capability)
     # The slot and the reader go to the environment as well as the planner: a
     # decision slot declares its session's cross-section as a required input,
     # so the coordinator refuses a decision with nothing to read before the
@@ -496,6 +496,28 @@ def _resolve_marks(
     return stored_marks(settings=settings, mapping=mapping, as_of=str(getattr(slot, "session", "")))
 
 
+def _venue_adapter(run: Any, mapping: Any, *, binding: Any, capability: Any) -> Any:
+    """Hand a run's transport to the certified adapter, under the declared binding.
+
+    The one place in the composition root that builds an adapter, for a run and
+    for a read-only reconciliation alike, so both reach the venue under the same
+    venue binding and so prove the same account.
+
+    Args:
+        run: The `AlpacaPaperPreflightRun` whose transport and binding are used.
+        mapping: The venue symbol mapping to route and attribute by.
+        binding: The runtime binding in force.
+        capability: The deployment capability proof, where the binding has one.
+
+    Returns:
+        The `AlpacaPaperAdapter`.
+    """
+    from stock_screener.execution.external import AlpacaPaperAdapter
+
+    venue_binding = _declared_binding(run.binding, mapping, binding=binding, capability=capability)
+    return AlpacaPaperAdapter(transport=run.transport, binding=venue_binding, mapping=mapping)
+
+
 def _declared_binding(
     venue: Any, mapping: Any, *, binding: Any = None, capability: Any = None
 ) -> Any:
@@ -570,6 +592,114 @@ def _coordinator(
         arming=ArmingStore(root),
         code_commit=code_commit,
         refusals=(StrategyError,),
+    )
+
+
+@dataclass
+class ReconciliationComposition:
+    """A read-only environment over the bound runtime.
+
+    It can verify the bound records, prove the venue and reconcile. It cannot
+    submit: there is no submission authority, and the transport has no request
+    audit, without which it refuses every mutation.
+
+    Attributes:
+        environment: The environment, with no settlement authority.
+        transport: The transport, held so a test can count what it sent.
+    """
+
+    environment: Any
+    transport: Any
+    _closers: list[Any] = field(default_factory=list)
+
+    def close(self) -> None:
+        """Release the transport's connection pool."""
+        for close in self._closers:
+            close()
+
+
+def compose_reconciliation(
+    *,
+    settings: Any,
+    root: Path,
+    binding: Any,
+    client: Any = None,
+    pacer: Any = None,
+) -> ReconciliationComposition:
+    """Wire the runtime's environment for reading and reconciling only.
+
+    The venue is reached exactly as `compose_operations` reaches it — the same
+    pinned mapping, deployment capability, account identity and declared venue
+    binding — so the account proven here is the account a run would prove. What
+    is left out is everything that could change something: the submission
+    authority, the planner, the coordinator and the request audit.
+
+    Args:
+        settings: Typed application settings.
+        root: The operations root.
+        binding: The binding in force.
+        client: A pre-built HTTP client, the test seam `compose_operations`
+            also has.
+        pacer: A pre-built `RequestPacer`, beside `client`.
+
+    Returns:
+        The composition. Close it when done.
+
+    Raises:
+        RuntimeBindingError: As the operator-input readers, the deployment
+            authority check and the account identity check raise. The bound
+            lineages are not checked here; `gather_resume_evidence` checks them.
+    """
+    from stock_screener.execution.external import AlpacaPaperPreflightRun
+
+    from .environment import AlphaTraderPaperOperationsEnvironment
+    from .operator_inputs import (
+        installed_symbol_mapping,
+        read_account_identity,
+        read_deployment_capability,
+        read_deployment_universe,
+    )
+
+    # No audit: the transport refuses to mutate without one. That is what makes
+    # this composition read-only by construction rather than by care.
+    run = AlpacaPaperPreflightRun.from_settings(
+        settings,
+        store_root=root / "submissions",
+        account_binding_fingerprint=binding.account_binding_fingerprint,
+        client=client,
+        pacer=pacer,
+    )
+    try:
+        # Absence is an answer here, as it is for the smoke check: a runtime
+        # with no mapping reconciles, and blocks on anything either side holds.
+        mapping = installed_symbol_mapping(root, binding=binding)
+        capability = None
+        if getattr(binding, "deployment_universe_fingerprint", ""):
+            universe = read_deployment_universe(
+                root, expected_fingerprint=binding.deployment_universe_fingerprint
+            )
+            capability = read_deployment_capability(
+                root, expected_fingerprint=binding.deployment_capability_fingerprint
+            )
+            _require_deployment_authority(binding, universe=universe, capability=capability)
+        if getattr(binding, "account_identity_fingerprint", ""):
+            bound_identity = read_account_identity(
+                root, expected_fingerprint=binding.account_identity_fingerprint
+            )
+            _require_account_identity(binding, run.binding, declared=bound_identity)
+        routing = mapping if mapping is not None else run.mapping
+        adapter = _venue_adapter(run, routing, binding=binding, capability=capability)
+        # The bound lineages are not required here, unlike in a run: whether the
+        # records on disk are this runtime's is part of the evidence a caller
+        # gathers and reports, not a reason to refuse before looking.
+        environment = AlphaTraderPaperOperationsEnvironment(
+            root=root, binding=binding, adapter=adapter, mapping=mapping
+        )
+    except Exception:
+        run.close()
+        raise
+    return ReconciliationComposition(
+        environment=environment, transport=run.transport, _closers=[run.close]
     )
 
 

@@ -6,7 +6,7 @@ title: Project state
 # Project state
 
 One page: what this project is, what works, what does not, and what is next.
-Last reviewed **2026-12-02**. The plan is in the [roadmap](roadmap.md); the
+Last reviewed **2026-12-05**. The plan is in the [roadmap](roadmap.md); the
 history is in the [phase log](state/phase-log.md).
 
 ## What this project is
@@ -102,12 +102,18 @@ built and tested but not installed (P1-T6).
 A strategy refusal now ends a run as a recorded `BLOCKED` run with one line
 naming its cause, rather than a traceback (P1-T9, PR #38).
 
-**No command leaves `KILLED` or clears an incident** (found writing the
-runbook, P1-T7, 2026-12-04). Nothing in production sets the kill switch back to
-`ACTIVE`, and no command resolves an incident. The coordinator ends every run
-`KILLED` while the switch is not `ACTIVE`, in `OBSERVE_ONLY` too. So the real
-runtime, `KILLED / CONTROL_STATE_UNVERIFIABLE` today, cannot be started for
-P2-T5's observation. Two smaller gaps came to light at the same time:
+**Resume and incident resolution are built, not yet run on the real runtime**
+(P1-T15; the gap was found writing the runbook, P1-T7, 2026-12-04). The
+coordinator ends every run `KILLED` while the switch is not `ACTIVE`, in
+`OBSERVE_ONLY` too, and nothing could set it back. Now
+`paper-ops incident resolve` settles an incident, with a required note, and
+`paper-ops resume` sets the switch to `ACTIVE` through
+`require_resume_authorized`. It does so only after a reconciliation it runs
+itself returns `RECONCILED`, and only with no blocking incident open. It does
+not arm. The real runtime, `KILLED / CONTROL_STATE_UNVERIFIABLE` today, still
+has to be taken through it for P2-T5. A resolved incident that recurs is now
+reopened rather than crashing the run. Two smaller gaps found with it are still
+open:
 
 - A run that ends `KILLED` or `BLOCKED` without raising makes `run-due` exit 0,
   so the tick logs `ok` and sends no alert.
