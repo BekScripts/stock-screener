@@ -199,7 +199,9 @@ input is not fresh either: it cannot be trusted to describe the present.
 
 `APPEND_ONLY_INCIDENTS_NO_AUTO_REPAIR_V1`. An incident id is *derived* from the
 condition it describes, so re-detecting the same problem appends to one incident
-rather than opening a hundred copies that read as a hundred problems.
+rather than opening a hundred copies that read as a hundred problems. A
+re-detection keeps the incident's status, except that a resolved incident found
+again is reopened: the operator settled it and the condition came back.
 
 Status is derived from the history rather than stored, so there is no mutable
 field that could disagree with the record of how it got there. An automatic
