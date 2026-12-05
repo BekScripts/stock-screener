@@ -462,7 +462,7 @@ TICK_INSTANTS: tuple[str, ...] = (
     "2027-03-15T16:00:00+00:00",
     "2027-03-15T18:00:00+00:00",
     "2026-10-30T20:00:05+00:00",
-    ny("2027-04-01T12:00:00"),
+    ny("2028-04-03T12:00:00"),
 )
 
 
@@ -513,16 +513,16 @@ def test_the_parity_instants_cover_every_outcome() -> None:
 def test_an_instant_after_the_last_declared_session_is_refused_by_name(
     harness: Harness,
 ) -> None:
-    run = harness.run_due(ny("2027-04-01T12:00:30"))
+    run = harness.run_due(ny("2028-04-03T12:00:30"))
 
     assert (run.exit_code, run.composed) == (1, [])
     assert run.output.splitlines()[-1].startswith("STOPPED: CALENDAR_EXHAUSTED: ")
 
 
 def test_the_last_declared_session_is_not_refused(harness: Harness) -> None:
-    run = harness.run_due(ny("2027-03-31T16:00:30"), compose=False)
+    run = harness.run_due(ny("2028-03-31T16:00:30"), compose=False)
 
-    assert run.composed_slots == [("STRATEGY_DECISION", "2027-03-31", "")]
+    assert run.composed_slots == [("STRATEGY_DECISION", "2028-03-31", "")]
 
 
 # --------------------------------------------------------------------------- #
@@ -547,8 +547,8 @@ def test_runtime_status_names_the_operational_calendar(harness: Harness) -> None
     run = harness.runtime_status(ny("2026-12-31T15:00:00"))
 
     assert (
-        "    calendar                  : US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1, "
-        "last session 2027-03-31"
+        "    calendar                  : US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1, "
+        "last session 2028-03-31"
     ) in run.output.splitlines()
 
 
@@ -563,7 +563,7 @@ def test_runtime_status_agrees_with_the_slot_run_due_opens(harness: Harness) -> 
 
 
 def test_runtime_status_past_the_calendar_says_it_is_exhausted(harness: Harness) -> None:
-    run = harness.runtime_status(ny("2027-04-01T12:00:00"))
+    run = harness.runtime_status(ny("2028-04-03T12:00:00"))
 
     assert run.exit_code == 0
     assert any(line.startswith("    CALENDAR_EXHAUSTED: ") for line in run.output.splitlines())
@@ -613,3 +613,114 @@ def test_the_decision_records_the_operational_calendar(harness: Harness) -> None
 
     [decision] = decisions(harness.runtime.root)
     assert decision["calendar_fingerprint"] == operational_calendar().fingerprint()
+
+
+# --------------------------------------------------------------------------- #
+# P1-T17 — across the first calendar version's end
+# --------------------------------------------------------------------------- #
+
+#: Every slot, and an instant between slots, on every day from 2027-03-29 to
+#: 2027-04-05. The first calendar version ended on 2027-03-31, so this range
+#: crosses where `run-due` and the tick used to stop.
+CROSSING_INSTANTS = tuple(
+    ny(f"{day}T{clock}")
+    for day in (
+        "2027-03-29",
+        "2027-03-30",
+        "2027-03-31",
+        "2027-04-01",
+        "2027-04-02",
+        "2027-04-03",
+        "2027-04-04",
+        "2027-04-05",
+    )
+    for clock in ("09:35:30", "12:00:30", "16:00:30", "20:00:00")
+)
+
+
+@pytest.mark.parametrize("now", CROSSING_INSTANTS)
+def test_run_due_and_the_tick_agree_across_the_old_calendar_end(harness: Harness, now: str) -> None:
+    run = harness.run_due(now, compose=False)
+
+    assert run_due_verdict(run) == tick_verdict(now)
+
+
+def test_no_instant_across_the_old_calendar_end_is_refused() -> None:
+    outcomes = {tick_verdict(now)[0] for now in CROSSING_INSTANTS}
+
+    assert outcomes == {"SLOT", "NOTHING_DUE"}
+
+
+def test_the_march_2027_decision_opens_at_the_close_and_executes_on_2027_04_01() -> None:
+    assert tick_verdict(ny("2027-03-31T16:00:30")) == ("SLOT", "STRATEGY_DECISION", "2027-03-31")
+    assert tick_verdict(ny("2027-04-01T09:35:30")) == (
+        "SLOT",
+        "STRATEGY_EXECUTION",
+        "2027-04-01",
+    )
+
+
+def test_the_march_2027_decision_is_recorded_with_its_execution_session(
+    harness: Harness,
+) -> None:
+    run = harness.run_due(ny("2027-03-31T16:00:30"))
+
+    [decision] = decisions(harness.runtime.root)
+    assert (run.exit_code, run.composed_slots) == (0, [("STRATEGY_DECISION", "2027-03-31", "")])
+    assert (decision["decision_session"], decision["first_execution_session"]) == (
+        "2027-03-31",
+        "2027-04-01",
+    )
+
+
+def test_the_march_2027_decision_opens_its_execution_slot_on_2027_04_01(
+    harness: Harness,
+) -> None:
+    harness.run_due(ny("2027-03-31T16:00:30"))
+
+    run = harness.run_due(ny("2027-04-01T09:35:30"), compose=False)
+
+    assert run.composed_slots == [("STRATEGY_EXECUTION", "2027-04-01", "2027-03-31")]
+
+
+def test_the_2027_year_end_decision_is_executable_on_2028_01_03(harness: Harness) -> None:
+    harness.run_due(ny("2027-12-31T16:00:30"))
+
+    [decision] = decisions(harness.runtime.root)
+    assert (decision["decision_session"], decision["first_execution_session"]) == (
+        "2027-12-31",
+        "2028-01-03",
+    )
+
+
+def test_a_decision_rerun_after_the_calendar_changes_recovers_the_stored_decision(
+    harness: Harness,
+) -> None:
+    """A slot's run id digests the calendar, so a deploy moves it.
+
+    A decision slot run under the first version and retried under the second is
+    not recognised as the same run. What stops a second decision is the stored
+    one: the session is already decided, so the retry recovers that decision,
+    taken under the calendar it was taken under, rather than deciding again.
+    """
+    import stock_screener.paper_runtime.operational_calendar as calendars
+    from stock_screener.paper_operations import OperationsMode
+
+    first_version = calendars.operational_calendar(declaration=calendars.CALENDAR_2026Q4_2027Q1_V1)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(calendars, "operational_calendar", lambda: first_version)
+        first = harness.run_due(ny("2027-02-26T16:00:30"))
+    [taken] = decisions(harness.runtime.root)
+
+    retry = harness.run_due(ny("2027-02-26T16:00:45"))
+
+    ids = {
+        slot.run_id(account_binding_fingerprint="acct", mode=OperationsMode.OBSERVE_ONLY)
+        for slot in (*first.composed, *retry.composed)
+    }
+    assert len(ids) == 2
+    assert taken["calendar_fingerprint"] == first_version.fingerprint()
+    assert retry.exit_code == 0
+    assert "already decided" in retry.output
+    assert "recovers it rather than deciding again" in retry.output
+    assert decisions(harness.runtime.root) == [taken]

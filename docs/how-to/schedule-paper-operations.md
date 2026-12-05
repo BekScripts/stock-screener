@@ -201,8 +201,9 @@ kill the runtime. Use `paper-ops disarm` or `paper-ops kill` for that.
 
 ## Limits
 
-- The operational calendar ends on 2027-03-31. After that date every tick fails
-  with `CALENDAR_EXHAUSTED` until the calendar is extended.
+- The operational calendar ends on 2028-03-31. After that date every tick fails
+  with `CALENDAR_EXHAUSTED` until the calendar is extended again; the next
+  extension is due before 2028-02-15.
 - The tick does not run the forward-test capture commands (`prospective
   seal-predecision`, `capture-decision`, `capture-execution-reference`). Their
   reference pages give an order, not clock times.

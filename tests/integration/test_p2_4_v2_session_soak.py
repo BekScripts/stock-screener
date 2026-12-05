@@ -68,14 +68,14 @@ def test_the_calendar_is_an_operations_artefact_not_a_research_one() -> None:
     assert body["derived_from_weekday_arithmetic"] is False
 
 
-def test_the_calendar_covers_two_quarters_not_exactly_twenty_sessions() -> None:
+def test_the_calendar_covers_its_range_not_exactly_twenty_sessions() -> None:
     # §8. A calendar of exactly twenty dates would strand the soak the first
     # time a session was blocked, missed or killed.
     sessions = operational_sessions()
 
     assert len(sessions) > REQUIRED_SESSIONS_V2 * 3
     assert sessions[0].session == "2026-10-12"
-    assert sessions[-1].session == "2027-03-31"
+    assert sessions[-1].session == "2028-03-31"
 
 
 def test_no_declared_closure_appears_as_a_session() -> None:

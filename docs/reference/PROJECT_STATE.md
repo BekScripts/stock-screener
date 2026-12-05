@@ -83,8 +83,10 @@ real runtime** (P1-T14, found 2026-12-04). It built its schedule over stored
 benchmark bars up to today, so the 12:00 observation never opened, the
 2027-01-04 execution could not open, and a stored mid-month bar opened a 16:00
 decision. `run-due`, `runtime-status` and `runtime-smoke` now read the declared
-calendar the scheduler tick reads, and refuse past its last session
-(2027-03-31) as `CALENDAR_EXHAUSTED`. The scheduler kit for the mini PC is
+calendar the scheduler tick reads, and refuse past its last session as
+`CALENDAR_EXHAUSTED`. That session is 2028-03-31 since P1-T17, which added a
+second calendar version checked against NYSE's published schedule; the next
+extension is due before 2028-02-15. The scheduler kit for the mini PC is
 built and tested but not installed (P1-T6).
 
 **Found in review on 2026-12-02, both fixed the same day:**
