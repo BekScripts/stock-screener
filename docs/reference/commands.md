@@ -257,9 +257,10 @@ permission.
 order. `--mode` takes `OBSERVE_ONLY` or `EXTERNAL_PAPER` and there is no live
 mode. `--expires-at` is optional and has no invented default.
 
-`kill` is durable before it is remote: the local state is written and verified
-first, so a provider outage cannot prevent the system from stopping. It never
-liquidates a position and never touches an order it cannot prove it placed.
+`kill` writes and verifies the local state and contacts no venue, so a provider
+outage cannot prevent the system from stopping. It cancels nothing at the venue
+and never liquidates a position: an order already sent stays there until it fills
+or expires, or the owner cancels it in the broker's dashboard.
 `pause` is the narrower action — it blocks submissions and cancels nothing.
 `disarm` blocks future scheduled runs and cancels nothing either.
 

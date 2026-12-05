@@ -23,14 +23,14 @@ rather than inventing one.
        on its own. The real runtime is `KILLED / CONTROL_STATE_UNVERIFIABLE`
        today, and until it is resumed every run ends `KILLED` in either mode.
        See [Restarting](#4-restarting-after-a-halt).
-    2. **A tick that exits 0 has not necessarily run cleanly.** When `run-due`
-       finishes a run as `KILLED` or `BLOCKED` without raising an error, it
-       prints `status : KILLED` (or `BLOCKED`) and exits 0. The tick logs `ok`
-       and sends no alert. Always read the `status` line.
-    3. **`paper-ops kill` cancels nothing at the venue.** It blocks new orders.
-       No code on the runtime path cancels an order that was already sent, even
-       though the command prints "cancellation is attempted by the
-       coordinator".
+    2. **Every run that did not complete alerts you.** A run that ends
+       `BLOCKED`, `KILLED`, `PAUSED` or `MISSED` makes `run-due` exit 1 with one
+       `BLOCKED: <status>: <reason>` line, and the tick sends one alert. A tick
+       that exits 0 ran nothing, or ran every step to a `COMPLETED_*` status.
+    3. **`paper-ops kill` cancels nothing at the venue.** It stops every later
+       run and order, and says so. An order already sent stays at the venue
+       until it fills or expires at that day's close. If one needs cancelling
+       sooner, cancel it in the broker's own dashboard.
     4. **A blocked or killed run is final for its slot.** Running `run-due`
        again in the same window does not retry it; it reports
        `RUN_ALREADY_COMPLETED`. A decision that is blocked at 16:00 is lost for
@@ -151,18 +151,19 @@ another authorised decision may unwind it.
   takes effect in the middle of a run. Leaving a kill needs `paper-ops resume`,
   which refuses until the venue reconciles cleanly with the book and no blocking
   incident is open.
-- **Pause** blocks new orders the same way. The differences are what is
-  recorded and how it is left. A pause says new orders were to stop; a kill also
-  says the runtime's open orders were to be cancelled, which today's code does
-  not do. `resume` leaves a pause without the reconciliation and incident
-  conditions a kill needs. It still shows them, and an open blocking incident
-  still blocks every run.
+- **Pause** blocks new orders the same way, and neither a pause nor a kill
+  cancels anything. The differences are what is recorded and how it is left.
+  `resume` leaves a pause without the reconciliation and incident conditions a
+  kill needs. It still shows them, and an open blocking incident still blocks
+  every run.
 
-**What a kill does not do today.** `kill` writes `KILLED` locally and verifies
-it before anything else, so a broker outage cannot prevent it. Nothing on the
-runtime path then cancels an order already at the venue. An order sent in the
-09:35 execution is a DAY order and expires at that day's close if it has not
-filled.
+**What a kill does not do.** `kill` writes `KILLED` locally and verifies it,
+and contacts no venue, so a broker outage cannot prevent it. It cancels nothing
+at the venue, and its output says so. An order sent in the 09:35 execution is a
+DAY order and expires at that day's close if it has not filled. If one needs
+cancelling sooner, cancel it in the broker's own dashboard and tell the
+orchestrator. The next run settles it as cancelled, like any order that ended at
+the venue.
 
 ## 4. Restarting after a halt
 
@@ -430,11 +431,11 @@ and followed by:
 | Exit | Then | Means | First action |
 | --- | --- | --- | --- |
 | 1 | `FAILED:` or `REFUSED:` | a step failed, or the tick refused to start: clock not NTP-synchronised, config file refused, settings did not load, `CALENDAR_EXHAUSTED`, `run-daily` failed, or `run-due` ran a slot other than the one planned | read the dated log; fix the named cause (for the clock: `sudo timedatectl set-ntp true`) |
-| 2 | `BLOCKED: run-due BLOCKED <CODE>` or `BLOCKED: run-due STOPPED <CODE>` | `run-due` refused the run | look `<CODE>` up in [Reason codes](#reason-codes) |
+| 2 | `BLOCKED: run-due BLOCKED <CODE>` or `BLOCKED: run-due STOPPED <CODE>` | `run-due` refused the run, or the run ended without completing. `<CODE>` is then the run's status (`BLOCKED`, `KILLED`, `PAUSED` or `MISSED`), and the log's `BLOCKED: <status>: <reason>` line names the cause | look `<CODE>`, or the code in the reason, up in [Reason codes](#reason-codes) |
 | 3 | `BUSY:` | the previous tick was still running, so this one ran nothing | read the previous tick in the log |
 
-No alert is sent when a run ends `KILLED` or `BLOCKED` without raising an error
-(point 2 at the top of this page). The daily check catches it.
+Every run that did not complete is alerted, once, as exit 2 (point 2 at the top
+of this page). It is not retried: a run is final for its slot.
 
 **After a power cut or a reboot:**
 
@@ -467,10 +468,13 @@ No alert is sent when a run ends `KILLED` or `BLOCKED` without raising an error
   ledgers and the decisions are verified records. A hand edit either fails
   verification, which kills the runtime, or passes silently and makes the record
   lie.
-- **Never place, cancel or close a trade by hand in the paper account the
-  runtime trades.** The reconciliation compares the book with the account before
-  every run. A position or order the runtime did not make is a break that blocks
-  every later run, and nothing repairs it automatically.
+- **Never place or close a trade by hand in the paper account the runtime
+  trades.** The reconciliation compares the book with the account before every
+  run. A position or order the runtime did not make is a break that blocks every
+  later run, and nothing repairs it automatically. The one exception is
+  cancelling an order the runtime sent, when it needs cancelling and the
+  orchestrator agrees: a kill does not cancel it, and the next run settles it as
+  cancelled.
 - **Never re-run a decision.** A decision is taken once, at the month-end close.
   `run-due` will not run a slot twice. Do not start one with different options
   to get around that, and do not take a missed decision the next morning: it
@@ -588,7 +592,7 @@ command.
 | `UNKNOWN_OPERATIONS_SESSION` | the session is not in the calendar | escalate |
 | `INVALID_OPERATIONS_SCHEDULE` | the schedule's configuration is invalid | escalate (a code defect) |
 | `RUN_ALREADY_ACTIVE` | another run holds the lease | check no other `run-due` is running; if none, escalate (see [After a power cut](#7-the-machine)) |
-| `RUN_ALREADY_COMPLETED` | this slot already ran and finished; nothing was run again | none: read the first run's result |
+| `RUN_ALREADY_COMPLETED` | this slot already ran and finished; nothing was run again. If the first run did not complete, `run-due` exits 1 with its status again | none: read the first run's result. A blocked slot is not retried; the next slot is the next chance |
 | `RUN_LEASE_HELD_ELSEWHERE` | a run tried to release another run's lease | escalate |
 | `RUN_LEASE_NOT_HELD` | a run tried to refresh a lease it does not hold | escalate |
 | `OPERATIONS_RUN_IDENTITY_MISMATCH` | a run's identity does not match its record. No code raises it today | escalate |

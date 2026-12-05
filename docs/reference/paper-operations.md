@@ -73,10 +73,21 @@ never expires outlives its reason. The operator picks.
 
 ## Kill and pause
 
-| | Blocks new submissions | Cancels owned open orders | Liquidates positions | Touches unknown orders |
+| | Stops later runs and submissions | Cancels orders at the venue | Liquidates positions | Touches unknown orders |
 | --- | --- | --- | --- | --- |
-| `PAUSED` | yes | no | **no** | **no** |
-| `KILLED` | yes | yes | **no** | **no** |
+| `PAUSED` | yes | **no** | **no** | **no** |
+| `KILLED` | yes | **no** | **no** | **no** |
+
+**A kill cancels nothing at the venue (P1-T16).** It writes `KILLED` locally,
+verifies it, and contacts no venue. Every later run then ends `KILLED` before any
+submission, and the switch is re-read before every order. Nothing on the runtime
+path cancels an order that was already sent: `record_cancellation_outcome` has no
+production caller, so `KILL_COMPLETE` and `KILLED_WITH_UNRESOLVED_REMOTE_ORDER`
+are not written today. An order the execution sent is a DAY order and expires at
+that session's close if it has not filled. If one needs cancelling sooner, the
+owner cancels it in the broker's own dashboard. The next run settles a cancelled
+order like any other terminal one (`ORDER_CANCELLED`, see the fill settlement
+section below).
 
 **A kill does not liquidate.** A filled position is an accounting fact an
 authorised decision created, and only another authorised decision may unwind it.
@@ -87,13 +98,15 @@ system ever made, at exactly the moment something is already known to be wrong.
 execution journal does not account for belongs to somebody else; it is reported
 as `UNEXPECTED_REMOTE_ORDER` and left alone.
 
-**A kill is recorded before the venue is contacted.** Cancelling needs the
-provider and the provider may be down, so writing the state first means a
-provider outage cannot prevent the system from becoming killed.
+**A kill needs no venue.** Because it only writes local state, a provider outage
+cannot prevent the system from becoming killed. The design leaves room for a
+later cancellation step after the write (`record_cancellation_outcome`); none
+is built.
 
-If an owned order's fate cannot be established, the state becomes
-`KILLED_WITH_UNRESOLVED_REMOTE_ORDER` — strictly worse than `KILLED` and never
-collapsed into it, because there may be a working order nobody is tracking.
+If a later cancellation step could not establish an owned order's fate, the
+state would become `KILLED_WITH_UNRESOLVED_REMOTE_ORDER`:
+strictly worse than `KILLED` and never collapsed into it, because there may be a
+working order nobody is tracking.
 
 **Resuming is a recovery, not a restart.** `require_resume_authorized` demands a
 clean three-way reconciliation, no open blocking incident and no unresolved
@@ -909,7 +922,7 @@ pass/fail are unchanged.
 | no reader was composed | "no score reader was composed for this run" | a composition fault, not a data problem |
 | the store could not be read | "the score store could not be read (`<ExceptionType>`)" | repair access to the database. Only the exception's type is shown, because its message can carry a connection string |
 | the store refused for another strategy reason | "the score store could not be read as a cross-section [`<code>`]" | the stored data is not usable as it stands |
-| the session has no snapshot | "the score store holds no snapshot for session `<date>`" | run the daily pass for that session, then rerun |
+| the session has no snapshot | "the score store holds no snapshot for session `<date>`" | run the daily pass for that session. A rerun in the same slot does nothing: the blocked run is final for its slot and `run-due` reports it as `RUN_ALREADY_COMPLETED`. The next slot is the next chance |
 
 The reason is carried on `OperationalInput.missing_reason`, which defaults to
 empty. It is not part of the `INPUTS_FROZEN` record or the run report's input
@@ -940,6 +953,22 @@ refusal is then re-raised. `run-due` prints one line, `BLOCKED: <code>: …`, an
 exits 1; a `StrategyError` raised while composing prints `STOPPED: …`. Any other
 exception still surfaces unchanged. `run-due` now reads the instant that picks
 its slot from the same clock it hands the coordinator.
+
+**Every run that did not complete exits 1 (P1-T16).** A run can also end
+`BLOCKED`, `KILLED`, `PAUSED` or `MISSED` without raising, for example every run
+while the switch is not `ACTIVE`. `run-due` used to print that status and exit 0,
+so the tick logged `ok` and sent no alert. Now any status other than
+`COMPLETED_NO_ACTION`, `COMPLETED_PAPER_EXECUTION` or `COMPLETED_OBSERVE_ONLY`
+ends with one line after the run summary, and the command exits 1:
+
+- `BLOCKED: <status>: <reason>` for `BLOCKED`, `KILLED`, `PAUSED` and `MISSED`.
+  The tick alerts on it once as a block and does not retry;
+- `FAILED: <status>: <reason>` for any other status. No code produces one today.
+
+The status and the reason are the run report's own `status` and `blockers`.
+A slot that already ran reports its recorded status again, as
+`RUN_ALREADY_COMPLETED`, so re-running a blocked slot exits 1 again; it does not
+retry it. "No slot is due" still exits 0.
 
 ### Risk reduces; risk never expands
 

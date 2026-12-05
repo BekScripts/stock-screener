@@ -723,6 +723,26 @@ temporary root, with every request counted at a scripted venue.
 `test_p2_3_paper_operations.py`, pins that a run re-detecting a resolved
 blocking incident reopens it rather than raising `INCIDENT_AUTO_REPAIR_NOT_AUTHORIZED`.
 
+P1-T16 (added 2026-12-05) pins that every run that did not complete is reported,
+and that a kill claims only what it does, in
+`tests/integration/test_p1_t16_unfinished_runs.py`. The tests drive the real
+`paper-ops run-due` and `paper-ops kill`, and the real tick over that `run-due`.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_killed_run_exits_one_with_one_blocked_line` | a killed run exits 1, ending `BLOCKED: KILLED: KILLED: OPERATOR_KILL` |
+| `test_a_paused_run_exits_one_naming_the_pause` | a paused run exits 1, naming the pause |
+| `test_a_blocked_run_exits_one_naming_the_gates_that_refused` | a run its gates blocked exits 1 with one line naming them |
+| `test_rerunning_a_blocked_slot_exits_one_again_and_retries_nothing` | a re-run is `RUN_ALREADY_COMPLETED`, exits 1 and sends no mutation |
+| `test_a_completed_run_exits_zero_with_no_refusal_line` | `COMPLETED_*` still exits 0 |
+| `test_no_slot_due_still_exits_zero` | "no slot is due" still exits 0 |
+| `test_every_status_that_is_not_completed_has_one_line` | every `RunStatus` that is not `COMPLETED_*` has exactly one line |
+| `test_the_tick_alerts_once_on_a_killed_run_and_does_not_retry` | the real tick over a real killed run exits 2, alerts once and runs `run-due` once |
+| `test_the_kill_output_claims_no_cancellation` | the kill's output, refusal, help and default detail claim no cancellation |
+
+`test_a_run_that_did_not_complete_alerts_once_naming_its_status`, in
+`test_alphatrader_tick_run.py`, pins the same for each of the four statuses.
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

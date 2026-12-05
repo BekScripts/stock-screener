@@ -85,8 +85,9 @@ class KillState(StrEnum):
     """New submissions are blocked. Nothing is cancelled, nothing is sold."""
 
     KILLED = "KILLED"
-    """New submissions are blocked and owned open orders are cancelled.
-    Positions are untouched. Leaving this state needs an operator recovery."""
+    """New submissions are blocked. Nothing on the runtime path cancels an
+    order already at the venue. Positions are untouched. Leaving this state
+    needs an operator recovery (`paper-ops resume`)."""
 
     KILLED_WITH_UNRESOLVED_REMOTE_ORDER = "KILLED_WITH_UNRESOLVED_REMOTE_ORDER"
     """Killed, and at least one owned order's fate at the venue could not be
@@ -408,8 +409,9 @@ class KillSwitchStore:
             changed_by: `OPERATOR` or `AUTOMATIC`.
 
         Returns:
-            The recorded state. Cancellation of owned orders is a separate step
-            the caller takes afterwards.
+            The recorded state. Nothing here cancels an order: no production
+            caller cancels one after a kill today, so an order already at the
+            venue stays there.
         """
         return self._write(
             PaperKillSwitch(
@@ -417,8 +419,8 @@ class KillSwitchStore:
                 reason_code=reason_code,
                 detail=detail
                 or (
-                    "new submissions blocked; owned open orders will be cancelled. "
-                    "No position is liquidated and no unknown order is touched"
+                    "new submissions blocked. Nothing is cancelled at the venue, no "
+                    "position is liquidated and no unknown order is touched"
                 ),
                 changed_at=clock.iso(),
                 changed_by=changed_by,
