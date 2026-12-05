@@ -102,6 +102,21 @@ built and tested but not installed (P1-T6).
 A strategy refusal now ends a run as a recorded `BLOCKED` run with one line
 naming its cause, rather than a traceback (P1-T9, PR #38).
 
+**No command leaves `KILLED` or clears an incident** (found writing the
+runbook, P1-T7, 2026-12-04). Nothing in production sets the kill switch back to
+`ACTIVE`, and no command resolves an incident. The coordinator ends every run
+`KILLED` while the switch is not `ACTIVE`, in `OBSERVE_ONLY` too. So the real
+runtime, `KILLED / CONTROL_STATE_UNVERIFIABLE` today, cannot be started for
+P2-T5's observation. Two smaller gaps came to light at the same time:
+
+- A run that ends `KILLED` or `BLOCKED` without raising makes `run-due` exit 0,
+  so the tick logs `ok` and sends no alert.
+- `paper-ops kill` cancels no order at the venue, although its output says the
+  coordinator attempts it.
+
+The day-to-day procedure, and every reason code with a first action, is in the
+[operator runbook](../how-to/operate-paper-trading.md).
+
 **Owner steps:** set up the Linux mini PC chosen on 2026-12-03 to run at 16:00
 and 09:35 ET and move the data to it, approve the
 refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
