@@ -168,6 +168,27 @@ class OperatorInputStatus:
         """Whether operations have everything they need to size an order."""
         return not self.missing and not self.refused
 
+    def summary(self) -> str:
+        """One line for an operator's screen, in composition's own terms.
+
+        `COMPLETE` only when nothing is missing and nothing is refused.
+        Otherwise the missing artefacts, then the ones refused at their pin,
+        which composition refuses with `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH`
+        or the reader's own code. A refused file is never reported as present:
+        that was the screen saying all was well while composition refused.
+
+        Returns:
+            The line.
+        """
+        if self.complete:
+            return "COMPLETE"
+        parts: list[str] = []
+        if self.missing:
+            parts.append(f"MISSING {list(self.missing)}")
+        if self.refused:
+            parts.append(f"REFUSED AT PIN {list(self.refused)}; composition refuses this runtime")
+        return "; ".join(parts)
+
     def as_json(self) -> dict[str, Any]:
         """Return the status as a JSON-safe mapping."""
         return {

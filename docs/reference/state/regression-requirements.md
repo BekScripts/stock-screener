@@ -762,6 +762,18 @@ The run-due tests are in `tests/integration/test_p1_t14_run_due_calendar.py`.
 | `test_the_2027_year_end_decision_is_executable_on_2028_01_03` | the year-end decision across the unobserved holiday |
 | `test_a_decision_rerun_after_the_calendar_changes_recovers_the_stored_decision` | a retry across a calendar change recovers the stored decision, never decides again |
 
+P1-T18 (added 2026-12-06) pins what the owner reads before arming. The screens
+are in `tests/integration/test_p1_t18_operator_input_screens.py`, over a V4
+runtime installed by the production chain and then hand-edited.
+
+| Test | Protects |
+| --- | --- |
+| `test_runtime_status_reports_a_tampered_risk_policy_refused_at_its_pin` | `runtime-status` lists a risk policy that is not the bound one as `REFUSED AT PIN`, never `COMPLETE` |
+| `test_runtime_status_names_the_code_composition_refuses_with` | it prints `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH`, composition's own code |
+| `test_the_install_summary_reports_a_tampered_risk_policy_refused_at_its_pin` | `deployment-install`'s runtime summary says the same |
+| `test_the_install_summary_reports_a_tampered_mapping_the_same_way` | every pinned artefact, not only the risk policy |
+| `test_runtime_status_reports_the_bound_risk_policy_complete` | the bound policy still reads `COMPLETE` |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

@@ -1066,6 +1066,12 @@ binding, `operator_input_status` reads every present artefact that binding pins
 at its pin, the risk policy and the symbol mapping alike, and lists each one
 refused. Without a binding it reports presence only, as before.
 
+Since P1-T18 the two screens read before arming check the same pins.
+`paper-ops runtime-status` and `deployment-install`'s runtime summary both pass
+the active binding, so a file refused at its pin reads
+`operator inputs : REFUSED AT PIN ['RISK_POLICY']; composition refuses this
+runtime`, followed by the reader's code and reason, rather than `COMPLETE`.
+
 ### Two timing differences from the research convention
 
 Both are recorded as fingerprinted profiles rather than left to be discovered,

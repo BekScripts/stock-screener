@@ -84,7 +84,10 @@ uv run stock-screener paper-ops verify-journal
 
 `runtime-status` shows the binding, the last decision and any pending execution,
 missed slots, the next slots on the operational calendar, and whether the
-operator inputs are `COMPLETE`. `verify-journal` must end with
+operator inputs are `COMPLETE`. Anything else is a reason not to arm:
+`MISSING [...]` names a file that is absent, and `REFUSED AT PIN [...]` a file
+that is present but is not the one the binding names, which composition
+refuses with `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH`. `verify-journal` must end with
 `chain_verified` and `anchor_verified` both `True`.
 
 ## 2. The monthly cycle
