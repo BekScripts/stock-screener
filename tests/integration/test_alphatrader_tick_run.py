@@ -387,7 +387,7 @@ def test_nothing_due_runs_nothing_and_does_not_alert(harness: Harness) -> None:
 @pytest.mark.integration
 def test_a_calendar_that_has_run_out_fails_and_alerts(harness: Harness) -> None:
     _with_alerts(harness)
-    harness.clock.now = datetime(2027, 4, 1, 12, 0, tzinfo=NEW_YORK)
+    harness.clock.now = datetime(2028, 4, 3, 12, 0, tzinfo=NEW_YORK)
 
     code = harness.run()
 

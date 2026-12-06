@@ -223,7 +223,7 @@ again.
 
 2. Check the runtime is the installed deployment (after P2-T4). Expect a V4
    binding, `operator inputs : COMPLETE`, and the calendar
-   `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1`:
+   `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1, last session 2028-03-31`:
 
    ```bash
    uv run stock-screener paper-ops runtime-status
@@ -386,19 +386,32 @@ them.
 
 ## 6. The calendar's end
 
-The operational calendar is `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1`.
-It covers 2026-10-12 to **2027-03-31**.
+The operational calendar is `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1`.
+It covers 2026-10-12 to **2028-03-31**. Every month end through February 2028
+has its execution session: the 2027-12-31 decision executes on 2028-01-03.
 
-- On 2027-03-31 the 16:00 decision slot opens. The strategy refuses it with
+- On 2028-03-31 the 16:00 decision slot opens. The strategy refuses it with
   `STRATEGY_NO_EXECUTION_SESSION`, because the calendar holds no session after
   it. The tick exits 2 and alerts.
-- From 2027-04-01 (New York date), every tick fails with
+- From 2028-04-01 (New York date), every tick fails with
   `REFUSED: CALENDAR_EXHAUSTED: ...` and exits 1 with an alert, and
   `paper-ops run-due` prints `STOPPED: CALENDAR_EXHAUSTED: ...`.
   `paper-ops runtime-status` prints the same refusal in place of its next slots.
 
-Nothing runs until the calendar is extended, which is a code change. The plan
-tracks it as follow-up F-11.
+Nothing runs past the end until the calendar is extended again, which is a code
+change. **The next extension is due before 2028-02-15**, so that it is deployed
+well ahead of the March 2028 decision.
+
+The calendar's holidays and early closes were checked against NYSE's
+[Holidays & Trading Hours](https://www.nyse.com/markets/hours-calendars) page,
+read 2026-12-05. If NYSE announces an unscheduled closure, the calendar does not
+know about it: the session shows as eligible with no run. Escalate it.
+
+Deploy a new calendar version outside a slot's window, not between a slot's
+first run and a retry of it. A slot's run id digests the calendar, so a retry
+after the deploy is not recognised as the same run. A retried decision slot
+still does not decide twice: it finds the session's stored decision and recovers
+it.
 
 ## 7. The machine
 
@@ -677,7 +690,7 @@ run. The deployment and bootstrap codes are refusals of those commands.
 | `FILL_ADMISSION_REFUSED` | accounting would refuse a fill of the batch; nothing of it is booked | escalate |
 | `FILLS_AWAITING_SETTLEMENT` | orders at the venue have not settled into the book, so no new plan is sized | none if it clears at the next observation; escalate if it persists |
 | `BATCH_EXCEEDS_EXECUTION_WINDOW` | the plan has more orders than can be sent before the window closes, so none is sent | escalate |
-| `CALENDAR_EXHAUSTED` | the instant is after the calendar's last session (2027-03-31) | see [The calendar's end](#6-the-calendars-end) |
+| `CALENDAR_EXHAUSTED` | the instant is after the calendar's last session (2028-03-31) | see [The calendar's end](#6-the-calendars-end) |
 | `DEPLOYMENT_STAGING_REFUSED` | `deployment-plan` could not stage where or from what it was asked | read the message; escalate |
 | `DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH` | a reviewed artefact does not digest to its recorded or expected fingerprint | escalate |
 | `DEPLOYMENT_VENUE_UNREADABLE` | the venue's instrument list could not be read | retry the staging later; escalate if it persists |
@@ -704,7 +717,7 @@ composing). The tick exits 2.
 | `STRATEGY_INPUT_INCOMPLETE` | a record lacks what admissibility needs; in `OBSERVE_ONLY`, also what a decision with no stored scores reports | check `run-daily` finished for the session; escalate. This decision is not retried |
 | `STRATEGY_NO_DECISION_DUE` | the session is not a decision session | escalate |
 | `STRATEGY_SESSION_NOT_IN_CALENDAR` | the session is not a market session | escalate |
-| `STRATEGY_NO_EXECUTION_SESSION` | the calendar ends at the decision, so it could never execute (expected on 2027-03-31) | see [The calendar's end](#6-the-calendars-end) |
+| `STRATEGY_NO_EXECUTION_SESSION` | the calendar ends at the decision, so it could never execute (expected on 2028-03-31) | see [The calendar's end](#6-the-calendars-end) |
 | `STRATEGY_NOT_AUTHORIZED` | no deployment grant covers this request | escalate |
 | `STRATEGY_AUTHORIZATION_VERSION_MISMATCH` | the grant names another build | escalate |
 | `STRATEGY_LIVE_NOT_AUTHORIZED` | live was requested. There is no live | escalate |

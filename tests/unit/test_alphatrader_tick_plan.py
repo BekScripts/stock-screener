@@ -172,7 +172,7 @@ def test_month_end_decision_before_the_autumn_dst_change_is_at_the_edt_close() -
 
 @pytest.mark.unit
 def test_an_instant_past_the_calendar_is_refused() -> None:
-    plan = _plan(_ny("2027-04-01T12:00:00"))
+    plan = _plan(_ny("2028-04-03T12:00:00"))
 
     assert (plan.commands, plan.refusal.split(":")[0]) == ((), "CALENDAR_EXHAUSTED")
 

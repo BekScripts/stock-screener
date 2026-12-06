@@ -188,13 +188,18 @@ because pretending the run happened would be the worse error.
 ### The forward operational calendar
 
 `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1` is an **operations** artefact.
+It was the calendar when V2 was built. P1-T17 added
+`US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1` beside it as the current
+version, holding every session of the first unchanged, and the first stays
+declared so its fingerprint reproduces. See
+[paper operations](paper-operations.md#calendar-versions-p1-t17).
 The research benchmark calendar is built from stored price bars, so it can only
 describe sessions that already happened — and running `update-benchmark` to
 extend it would have mutated a research artefact to solve a scheduling problem.
 
 It carries what the benchmark calendar never had: the real close time of each
-session. Two sessions in range close at 13:00 ET rather than 16:00
-(2026-11-27 and 2026-12-24), and a calendar recording only dates would let a
+session. Two sessions in the first version's range close at 13:00 ET rather
+than 16:00 (2026-11-27 and 2026-12-24), and a calendar recording only dates would let a
 scheduler wait at 15:45 for a market that shut hours earlier. Holidays are
 derived from their published rules — fourth Thursday of November, third Mondays
 in January and February, Good Friday two days before Easter 2027-03-28 — and the

@@ -690,7 +690,7 @@ test names. The calendar and schedule are the commands' own.
 | `test_with_todays_bar_stored_mid_month_the_close_opens_no_decision` | a stored mid-month bar opens no 16:00 decision; fails on the benchmark calendar |
 | `test_the_slot_does_not_depend_on_which_bars_are_stored` | no bars, bars to yesterday and bars past today choose the same slot |
 | `test_run_due_and_the_tick_agree_on_the_slot` | for every instant the P1-T6 tick's unit tests plan for, `run-due` and `plan_tick` agree |
-| `test_an_instant_after_the_last_declared_session_is_refused_by_name` | after 2027-03-31, `STOPPED: CALENDAR_EXHAUSTED`, nothing composed |
+| `test_an_instant_after_the_last_declared_session_is_refused_by_name` | after the calendar's last session (2028-03-31 since P1-T17), `STOPPED: CALENDAR_EXHAUSTED`, nothing composed |
 | `test_runtime_status_lists_the_year_end_slots_with_no_bars_stored` | `runtime-status` lists the slots `run-due` will find |
 | `test_a_slots_run_id_does_not_move_when_a_bar_is_stored` | a slot's run id is the same before and after the day's bar is stored |
 | `test_run_due_reads_no_benchmark_bar` | `run-due` never reads the benchmark calendar |
@@ -742,6 +742,25 @@ and that a kill claims only what it does, in
 
 `test_a_run_that_did_not_complete_alerts_once_naming_its_status`, in
 `test_alphatrader_tick_run.py`, pins the same for each of the four statuses.
+
+P1-T17 (added 2026-12-05) pins the operational calendar's second version, and
+that the first is unchanged, in `tests/unit/test_p1_t17_operational_calendar.py`.
+The run-due tests are in `tests/integration/test_p1_t14_run_due_calendar.py`.
+
+| Test | Protects |
+| --- | --- |
+| `test_the_old_version_reproduces_its_recorded_calendar_fingerprint` | `..._2026Q4_2027Q1_V1` still digests to `582eebd1…` |
+| `test_the_old_versions_sessions_are_byte_identical` | its 117 sessions, by SHA-256 of their bodies |
+| `test_the_new_version_keeps_every_old_session_exactly` | the second version changes nothing before 2027-04-01 |
+| `test_each_month_end_is_a_decision_session_with_a_session_after_it` | every month end 2027-03 to 2028-02 has its execution session |
+| `test_each_holiday_is_not_a_session` | NYSE's 2027 and Q1 2028 closures, by name |
+| `test_2027_11_26_closes_at_thirteen_hundred` | the one added early close |
+| `test_2027_12_31_is_a_full_session` | New Year's Day 2028 is not observed |
+| `test_no_month_end_in_range_is_an_early_close` | S1.0's 16:00 decision never meets an early close in range |
+| `test_run_due_and_the_tick_agree_across_the_old_calendar_end` | `run-due` and the tick agree on every slot 2027-03-29 to 2027-04-05 |
+| `test_the_march_2027_decision_is_recorded_with_its_execution_session` | the 2027-03-31 decision executes on 2027-04-01 |
+| `test_the_2027_year_end_decision_is_executable_on_2028_01_03` | the year-end decision across the unobserved holiday |
+| `test_a_decision_rerun_after_the_calendar_changes_recovers_the_stored_decision` | a retry across a calendar change recovers the stored decision, never decides again |
 
 ### The gate
 

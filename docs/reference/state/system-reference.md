@@ -312,6 +312,20 @@ directory:
 | `DEPLOYMENT_GRANT_REFUSED` | empty `--approved-by`; staging directory absent, inside the root, without a staging manifest or `REVIEW.md`; a superseded grant already kept; a write target resolving outside the directory; a write that stopped part-way |
 | `DEPLOYMENT_STAGED_ARTEFACT_MISMATCH` | a listed file that is missing, outside the directory, or does not match its SHA-256 or its fingerprint; an unknown or repeated manifest row; a risk policy that is not the approved one; a strategy this build does not produce; a directory that changed after it was verified |
 
+### Paper operational calendar
+
+Added with P1-T17 on 2026-12-05. Detail:
+[paper operations](../paper-operations.md#calendar-versions-p1-t17).
+
+`paper_runtime/operational_calendar.py` declares each version as a
+`CalendarDeclaration`. `CURRENT_CALENDAR` is the one `run-due`,
+`runtime-status`, `runtime-smoke`, the scheduler tick and soak V2 read.
+
+| Version | Range | Fingerprint (`calendar_fingerprint`) | Status |
+| --- | --- | --- | --- |
+| `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1` | 2026-10-12 to 2027-03-31, 117 sessions | `582eebd1b4f1d1642368ee9c7d5da66d6f8aa8aa9a185bb61cb1fa76ae9e478c` | kept, never edited |
+| `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1` | 2026-10-12 to 2028-03-31, 371 sessions | — | current |
+
 ## Database migrations
 
 Head is **`0030`**. One revision per schema change; the chain is linear.

@@ -313,13 +313,23 @@ nothing. They are kept as historical diagnostics and deliberately **not**
 retrofitted: adding fields to them would be inventing evidence about runs
 nobody made.
 
+**The operational calendar ends on 2028-03-31 (P1-T17).** Every month end
+through February 2028 has its execution session. The 2028-03-31 decision will
+be refused as `STRATEGY_NO_EXECUTION_SESSION` and every run from 2028-04-01 as
+`CALENDAR_EXHAUSTED` unless the calendar is extended again. **The next extension
+is due before 2028-02-15.** It is a new declaration beside the current one,
+checked against NYSE's published schedule, and never an edit of a declared one.
+The calendar knows only scheduled closures: an unscheduled one shows as an
+eligible session with no run.
+
 **S1.0 decides literally at 16:00, not at "session close" (P2.4 V2).** The
 strategy's decision instant is `decision_instant(session, DecisionPoint.CLOSE)`
 with `MARKET_CLOSE = time(16, 0)`. A month-end falling on an early close would
 therefore have the strategy deciding at 16:00 against a market that shut at
 13:00. The conflict is latent rather than resolved: the armed V2 window's only
-decision session is 2026-10-30, a normal close, and both early closes in the
-calendar (2026-11-27, 2026-12-24) fall outside the window. `soak arm-v2` refuses
+decision session is 2026-10-30, a normal close, and every early close in the
+calendar (2026-11-27, 2026-12-24 and, since P1-T17, 2027-11-26) falls outside
+the window. `soak arm-v2` refuses
 outright if a window's decision session closes early, so it cannot be armed into
 by accident. Fixing it means teaching S1.0 "session close" instead of 16:00,
 which is a strategy-contract change with its own phase — it was not done here,

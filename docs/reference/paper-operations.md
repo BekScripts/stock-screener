@@ -145,9 +145,9 @@ never a hard-coded holiday. A Friday slot's successor is Monday, and arithmetic
 would schedule a run against a closed market.
 
 `paper-ops run-due`, `runtime-status` and `runtime-smoke` read the declared
-operational calendar (`US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1`, in
+operational calendar (`US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1`, in
 `paper_runtime/operational_calendar.py`), the same one the scheduler tick and
-soak V2 read (P1-T14). They never read stored benchmark bars, which end
+soak V2 read (P1-T14). It runs from 2026-10-12 to 2028-03-31. They never read stored benchmark bars, which end
 wherever ingestion stopped: over bars, today is not a session until its bar is
 stored, and once it is, today is the last session of its month. The bars still
 matter for data. A decision reads its session's stored scores.
@@ -155,6 +155,39 @@ matter for data. A decision reads its session's stored scores.
 An instant whose New York date is after the calendar's last session is refused
 as `CALENDAR_EXHAUSTED`. It is never reported as "nothing due", because past
 the last session nothing can say whether a day is a session.
+
+### Calendar versions (P1-T17)
+
+Each range is a separate declaration, a `CalendarDeclaration`, and extending
+the calendar adds one rather than editing one. `CURRENT_CALENDAR` is the one
+every scheduled command runs over. The others stay in the module so the
+fingerprint a record holds can be reproduced.
+
+| Version | Range | Status |
+| --- | --- | --- |
+| `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2027Q1_V1` | 2026-10-12 to 2027-03-31 | kept; fingerprint `582eebd1…` pinned by a test |
+| `US_EQUITY_OPERATIONAL_CALENDAR_2026Q4_2028Q1_V1` | 2026-10-12 to 2028-03-31 | current |
+
+The second version keeps every session of the first exactly, and adds the
+closures and early closes NYSE's
+[Holidays & Trading Hours](https://www.nyse.com/markets/hours-calendars) page
+lists, read 2026-12-05. Three 2027 holidays fall on a weekend and close the
+market on the observed weekday: Juneteenth on Friday 2027-06-18, Independence
+Day on Monday 2027-07-05 and Christmas Day on Friday 2027-12-24. New Year's Day
+2028 is a Saturday and is not observed, so 2027-12-31 is a full session and its
+decision executes on 2028-01-03. The one early close added is 2027-11-26. No
+month end in range closes early.
+
+The binding's `calendar_fingerprint`, soak V2's protocol and every strategy
+decision record the calendar they were made under, and nothing compares any of
+them with the current calendar, so a new version invalidates none of them. The
+prospective runner uses `NYSE_SESSION_CALENDAR_V1`, which this calendar does not
+touch.
+
+A slot's run id digests the schedule, and the schedule digests the calendar. A
+new version therefore gives every slot a new run id. A decision slot retried
+across the change finds the session's stored decision and recovers it rather
+than deciding again (`test_a_decision_rerun_after_the_calendar_changes_recovers_the_stored_decision`).
 
 ### Run identity
 
