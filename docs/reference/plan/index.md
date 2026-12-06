@@ -39,8 +39,9 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T13](phase-1/P1-T13-pace-venue-requests.md) | Pace venue requests under the account rate limit | agent | P1-T5 | merged (#49) |
 | [P1-T14](phase-1/P1-T14-run-due-on-the-operational-calendar.md) | `run-due` finds its slots on the operational calendar | agent | P1-T6 | merged (#53) |
 | [P1-T15](phase-1/P1-T15-operator-resume-and-incident-resolution.md) | Operator resume and incident resolution (blocks P2-T5) | agent | P1-T14 | merged (#56) |
-| [P1-T16](phase-1/P1-T16-report-every-run-that-did-not-complete.md) | Report every run that did not complete; a kill says what it does | agent | P1-T15 | approved (#57) |
-| [P1-T17](phase-1/P1-T17-extend-the-operational-calendar.md) | Extend the operational calendar through 2028-03-31 (F-11; before 2027-02-15) | agent | P1-T16 | ready after #57 |
+| [P1-T16](phase-1/P1-T16-report-every-run-that-did-not-complete.md) | Report every run that did not complete; a kill says what it does | agent | P1-T15 | merged (#57) |
+| [P1-T17](phase-1/P1-T17-extend-the-operational-calendar.md) | Extend the operational calendar through 2028-03-31 (F-11; before 2027-02-15) | agent | P1-T16 | approved (#59) |
+| [P1-T18](phase-1/P1-T18-pre-arming-visibility-fixes.md) | Three things the owner must see before arming (F-2, F-4, F-7; before P3-T1) | agent | P1-T17 | ready after #59 |
 
 ### Follow-ups found in review
 
@@ -59,7 +60,7 @@ Each becomes a task when it is scheduled.
 | F-8 | #46 (P1-T12) | The submission authority records `fingerprint_of(policy.body())`, which leaves out the loss controls. |
 | F-9 | #49 (P1-T13) | Admitting each fill replays the whole ledger (200 fills took 97 s in a test), and the replay grows every month. Measure it in P2-T5; fix it before it nears a window. |
 | F-10 | #49 (P1-T13) | The window check counts order submissions only, not the reads before them. About a minute of margin at 183 orders; harmless today. |
-| F-11 | #51 (P1-T6) | The operational calendar ends 2027-03-31; after it every tick fails `CALENDAR_EXHAUSTED`. Now P1-T17. |
+| F-11 | #51 (P1-T6) | The operational calendar ended 2027-03-31; P1-T17 extends it to 2028-03-31. **The next extension is due before 2028-02-15.** |
 | F-12 | #51 (P1-T6) | The forward-test capture commands have no clock times, so the tick cannot run them. P1-T7 now covers the manual steps for 2026-12-31. |
 | F-13 | #54 (P1-T7) | Four listed reason codes have no production raiser (`OPERATIONS_RUN_IDENTITY_MISMATCH`, `OPERATIONS_AUTHORITY_EXCEEDED`, `VENUE_FALLBACK_NOT_AUTHORIZED`, `SOAK_ACTIVATION_PRECONDITION_FAILED`). The runbook marks them. |
 | F-14 | #54 (P1-T7) | A blocked run is final for its slot (`RUN_ALREADY_COMPLETED`), so a transient block at 16:00 loses that month's decision even with time left in the window. Whether a retry inside the window is allowed is an owner decision. |
@@ -86,7 +87,7 @@ Decision 2026-12-31 at the close, execution 2027-01-04, first reconciliation
 
 | ID | Task | Executor | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [P3-T1](phase-3/P3-T1-switch-to-paper-execution-and-arm.md) | Switch to paper execution and arm | owner | P2-T6 | blocked |
+| [P3-T1](phase-3/P3-T1-switch-to-paper-execution-and-arm.md) | Switch to paper execution and arm | owner | P2-T6, P1-T18 | blocked |
 | [P3-T2](phase-3/P3-T2-watch-the-cycle.md) | Watch the cycle; review every artefact it writes | owner + orchestrator | P3-T1 | blocked |
 | [P3-T3](phase-3/P3-T3-monthly-report.md) | A monthly performance report: paper against SPY and the backtest | agent | P1-T5 | draft |
 

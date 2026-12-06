@@ -77,6 +77,7 @@ nav:
               - "P1-T15 Operator resume and incidents": reference/plan/phase-1/P1-T15-operator-resume-and-incident-resolution.md
               - "P1-T16 Report unfinished runs": reference/plan/phase-1/P1-T16-report-every-run-that-did-not-complete.md
               - "P1-T17 Extend the calendar": reference/plan/phase-1/P1-T17-extend-the-operational-calendar.md
+              - "P1-T18 Pre-arming visibility": reference/plan/phase-1/P1-T18-pre-arming-visibility-fixes.md
           - Phase 2 — Install and rehearse:
               - Overview: reference/plan/phase-2/index.md
               - "P2-T1 Set up the operations machine": reference/plan/phase-2/P2-T1-choose-the-machine.md

@@ -36,6 +36,7 @@ status.
 - [P1-T15 — Operator resume and incident resolution](P1-T15-operator-resume-and-incident-resolution.md)
 - [P1-T16 — Report every run that did not complete, and say what a kill does](P1-T16-report-every-run-that-did-not-complete.md)
 - [P1-T17 — Extend the operational calendar through 2028-03-31](P1-T17-extend-the-operational-calendar.md) (follow-up; must land before 2027-02-15; does not block Phase 2)
+- [P1-T18 — Three things the owner must be able to see before arming](P1-T18-pre-arming-visibility-fixes.md) (F-2, F-4, F-7; must land before P3-T1)
 - [P1-T5 — Record orders and fills durably; compare the journal](P1-T5-durable-order-record.md)
 - [P1-T6 — A scheduler kit for the Linux operations machine](P1-T6-scheduler-kit.md)
 - [P1-T7 — The operator runbook](P1-T7-operator-runbook.md)
