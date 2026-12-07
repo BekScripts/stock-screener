@@ -350,7 +350,13 @@ class PaperOperationsCoordinator:
         # Idempotency first: a second invocation for the same slot must find the
         # first run, not become a competitor.
         recorded = self._journal.last_state_of(run_id)
-        if recorded in {RunState.COMPLETED, RunState.BLOCKED, RunState.KILLED, RunState.MISSED}:
+        if recorded in {
+            RunState.COMPLETED,
+            RunState.BLOCKED,
+            RunState.KILLED,
+            RunState.MISSED,
+            RunState.FAILED,
+        }:
             return self._already_finished(run_id=run_id, slot=slot, mode=mode, state=recorded)
 
         return self._execute(
@@ -451,6 +457,7 @@ class PaperOperationsCoordinator:
             RunState.BLOCKED: RunStatus.BLOCKED,
             RunState.KILLED: RunStatus.KILLED,
             RunState.MISSED: RunStatus.MISSED,
+            RunState.FAILED: RunStatus.FAILED,
         }[state]
         outcome = self._bare_outcome(
             run_id=run_id,
@@ -1153,6 +1160,20 @@ class PaperOperationsCoordinator:
                 }
                 else RunState.BLOCKED
             )
+            sent = self._orders_sent(run_id)
+            if terminal is RunState.BLOCKED and sent is not None:
+                return self._failed_after_sending(
+                    run_id=run_id,
+                    state=state,
+                    slot=slot,
+                    mode=mode,
+                    health=health,
+                    accounting_before=accounting_before,
+                    refusal=exc,
+                    sent=sent,
+                    gate=gate,
+                    recovered=resumed,
+                )
             self._advance(run_id, state, terminal, str(exc))
             return self._finish(
                 run_id=run_id,
@@ -1171,6 +1192,26 @@ class PaperOperationsCoordinator:
             # existing BLOCKED state with the refusal's own message, so the run
             # journal says what stopped it. It is then re-raised, because the
             # caller is the one that reports it to an operator.
+            #
+            # Unless an order already went out. A refusal raised after the
+            # first order of a batch reached the venue — a settlement refusal
+            # of the batch just sent — is not a gate refusing before anything
+            # happened, and a clean BLOCKED would say nothing was sent. The run
+            # journal decides, not the exception's type.
+            sent = self._orders_sent(run_id)
+            if sent is not None:
+                return self._failed_after_sending(
+                    run_id=run_id,
+                    state=state,
+                    slot=slot,
+                    mode=mode,
+                    health=health,
+                    accounting_before=accounting_before,
+                    refusal=exc,
+                    sent=sent,
+                    gate=gate,
+                    recovered=resumed,
+                )
             self._advance(run_id, state, RunState.BLOCKED, str(exc))
             self._finish(
                 run_id=run_id,
@@ -1199,6 +1240,99 @@ class PaperOperationsCoordinator:
             planned=planned,
             gate=gate,
             recovered=resumed,
+        )
+
+    def _orders_sent(self, run_id: str) -> int | None:
+        """Whether this run cleared an order for the venue, from its own journal.
+
+        The submission authority records the gate's permit *before* each order
+        is sent, and that record is mandatory, so a run with no permit sent
+        nothing. A permit or an `ORDER_SUBMITTED` record means an order may
+        have reached the venue; the count is of the orders recorded as sent.
+        Read from the journal rather than from the exception, because a missing
+        count is not a zero.
+
+        Args:
+            run_id: The run.
+
+        Returns:
+            `None` when nothing was cleared to send; otherwise how many orders
+            the journal records as sent, which may be zero if the order the
+            gate permitted was refused before its request.
+        """
+        cleared = False
+        submitted = 0
+        for entry in self._journal.entries_for(run_id):
+            if entry.event_type is RunEventType.ORDER_SUBMITTED:
+                cleared = True
+                submitted += 1
+            elif entry.event_type is RunEventType.SUBMISSION_GATE_CHECKED and (
+                ("permitted", "True") in entry.evidence
+            ):
+                cleared = True
+        return submitted if cleared else None
+
+    def _failed_after_sending(
+        self,
+        *,
+        run_id: str,
+        state: RunState,
+        slot: OperationalSlot,
+        mode: OperationsMode,
+        health: PaperOperationsHealthReport,
+        accounting_before: str,
+        refusal: Exception,
+        sent: int,
+        gate: SubmissionGate,
+        recovered: bool,
+    ) -> RunOutcome:
+        """Record a refusal raised after orders were cleared for the venue.
+
+        The run passes through `EXECUTING`, which is where orders are sent, and
+        ends `FAILED`: the transition table has no edge from `EXECUTING` to
+        `BLOCKED`, because a block means a gate refused before anything was
+        sent. The report carries the orders sent, and the refusal's own message
+        names its code. Reported rather than raised, so `run-due` prints one
+        `FAILED:` line from the run's own status.
+
+        Args:
+            run_id: The run.
+            state: Where the run was when the refusal arrived.
+            slot: Its slot.
+            mode: The mode.
+            health: The gate's verdict.
+            accounting_before: The book before.
+            refusal: What was raised.
+            sent: The orders the journal records as sent.
+            gate: The submission gate.
+            recovered: Whether this resumed an existing run.
+
+        Returns:
+            The outcome, `FAILED`.
+        """
+        if state is RunState.PLANNING:
+            state = self._advance(
+                run_id,
+                state,
+                RunState.EXECUTING,
+                f"{sent} order(s) reached the venue before the refusal",
+            )
+        self._advance(run_id, state, RunState.FAILED, str(refusal))
+        return self._finish(
+            run_id=run_id,
+            slot=slot,
+            mode=mode,
+            status=RunStatus.FAILED,
+            health=health,
+            accounting_before=accounting_before,
+            blockers=(
+                str(refusal),
+                f"{sent} order(s) reached the venue before this refusal; the run is "
+                "not a clean block",
+            ),
+            planned={"orders_submitted": sent, "external_mutations": sent},
+            gate=gate,
+            recovered=recovered,
         )
 
     def _settle_under_lease(self, *, run_id: str, account: str, now: str) -> None:

@@ -774,6 +774,23 @@ runtime installed by the production chain and then hand-edited.
 | `test_the_install_summary_reports_a_tampered_mapping_the_same_way` | every pinned artefact, not only the risk policy |
 | `test_runtime_status_reports_the_bound_risk_policy_complete` | the bound policy still reads `COMPLETE` |
 
+P1-T18 also pins how a runtime refusal is recorded, in
+`tests/integration/test_p1_t18_runtime_refusals.py`, through the production
+composition, the real coordinator and the real `paper-ops run-due`.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_batch_the_window_cannot_send_is_recorded_blocked_with_its_code` | `BATCH_EXCEEDS_EXECUTION_WINDOW` ends the run `PLANNING → BLOCKED`, `status BLOCKED`, with no order sent |
+| `test_the_blocked_runs_journal_names_the_code` | the `BLOCKED` transition's detail starts with the code |
+| `test_run_due_reports_a_batch_the_window_cannot_send_once_and_exits_one` | `run-due` exits 1 with one `BLOCKED: BATCH_EXCEEDS_EXECUTION_WINDOW:` line |
+| `test_an_execution_over_an_unsettled_batch_is_recorded_blocked_with_its_code` | `FILLS_AWAITING_SETTLEMENT` from the production planner is a recorded `BLOCKED` run and sends nothing |
+| `test_run_due_reports_an_unsettled_batch_once_and_exits_one` | the same through `run-due`: exit 1, one line |
+| `test_a_settlement_refusal_after_the_orders_went_out_is_not_blocked` | a settlement refusal of the batch just sent ends `PLANNING → EXECUTING → FAILED`, never `BLOCKED` |
+| `test_the_failed_run_reports_the_orders_that_went_out_and_the_refusal` | the report carries the orders sent and the refusal's code |
+| `test_the_orders_that_went_out_are_never_submitted_again` | a re-run of that slot is `RUN_ALREADY_COMPLETED` and sends nothing |
+| `test_run_due_reports_a_refusal_after_orders_as_one_failure_line` | `run-due` exits 1 with one `FAILED: FAILED: <code>:` line |
+| `test_a_gate_refusal_between_two_orders_is_not_blocked` | an `OperationsError` that would block, raised after the first order, is `FAILED` too |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

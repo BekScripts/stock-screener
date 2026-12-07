@@ -644,7 +644,11 @@ command.
 
 From `paper_runtime/errors.py`. `run-due` prints `STOPPED: <CODE>: ...` when one
 stops it before the run starts, and `BLOCKED: <CODE>: ...` when one stops the
-run. The deployment and bootstrap codes are refusals of those commands.
+run; that run is recorded `BLOCKED` with the code. If one stops a run after an
+order already reached the venue, the run is recorded `FAILED` with the orders
+sent, and `run-due` prints `FAILED: FAILED: <CODE>: ...`: escalate, and do not
+touch the orders in the broker's site. The deployment and bootstrap codes are
+refusals of those commands.
 
 | Code | Means | First action |
 | --- | --- | --- |
@@ -689,10 +693,10 @@ run. The deployment and bootstrap codes are refusals of those commands.
 | `STATE_DRIFT_SINCE_APPROVAL` | the book moved between approval and the first order | escalate |
 | `RISK_POLICY_NOT_BOUND` | the runtime names no approved risk policy | escalate |
 | `OPERATIONS_MODE_FORBIDS_MUTATION` | the run's mode permits no order; in `OBSERVE_ONLY` this is the execution slot's expected result | none in `OBSERVE_ONLY`; otherwise escalate |
-| `FILL_ADMISSION_WOULD_REGRESS` | a venue fill is dated before what the book already holds; nothing of the batch is booked | escalate |
-| `FILL_ADMISSION_REFUSED` | accounting would refuse a fill of the batch; nothing of it is booked | escalate |
-| `FILLS_AWAITING_SETTLEMENT` | orders at the venue have not settled into the book, so no new plan is sized | none if it clears at the next observation; escalate if it persists |
-| `BATCH_EXCEEDS_EXECUTION_WINDOW` | the plan has more orders than can be sent before the window closes, so none is sent | escalate |
+| `FILL_ADMISSION_WOULD_REGRESS` | a venue fill is dated before what the book already holds; nothing of the batch is booked. Refusing an earlier batch, the run is recorded `BLOCKED`; refusing the batch this run just sent, it is recorded `FAILED` with the orders sent | escalate |
+| `FILL_ADMISSION_REFUSED` | accounting would refuse a fill of the batch; nothing of it is booked. Recorded `BLOCKED` or `FAILED` as for `FILL_ADMISSION_WOULD_REGRESS` | escalate |
+| `FILLS_AWAITING_SETTLEMENT` | orders at the venue have not settled into the book, so no new plan is sized. Raised before any order; the run is recorded `BLOCKED` with this code | none if it clears at the next observation; escalate if it persists |
+| `BATCH_EXCEEDS_EXECUTION_WINDOW` | the plan has more orders than can be sent before the window closes, so none is sent. The run is recorded `BLOCKED` with this code | escalate |
 | `CALENDAR_EXHAUSTED` | the instant is after the calendar's last session (2028-03-31) | see [The calendar's end](#6-the-calendars-end) |
 | `DEPLOYMENT_STAGING_REFUSED` | `deployment-plan` could not stage where or from what it was asked | read the message; escalate |
 | `DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH` | a reviewed artefact does not digest to its recorded or expected fingerprint | escalate |
