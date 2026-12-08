@@ -55,6 +55,11 @@ class Code:
         BATCH_EXCEEDS_EXECUTION_WINDOW: The plan has more orders than the
             request budget can send before the execution window closes, so
             none of them is sent.
+        ORDER_STUCK_OUTSTANDING: An incident, not a refusal. The venue reports
+            an owned order terminal in a state the order lifecycle cannot move
+            it to from where the execution journal holds it, so it stays
+            outstanding and every new plan is refused with
+            `FILLS_AWAITING_SETTLEMENT`. The incident names the order.
         CALENDAR_EXHAUSTED: The instant is after the operational calendar's
             last declared session, so no slot can be placed in it.
         DEPLOYMENT_STAGING_REFUSED: A deployment could not be staged where it
@@ -139,6 +144,7 @@ class Code:
     FILL_ADMISSION_REFUSED = "FILL_ADMISSION_REFUSED"
     FILLS_AWAITING_SETTLEMENT = "FILLS_AWAITING_SETTLEMENT"
     BATCH_EXCEEDS_EXECUTION_WINDOW = "BATCH_EXCEEDS_EXECUTION_WINDOW"
+    ORDER_STUCK_OUTSTANDING = "ORDER_STUCK_OUTSTANDING"
     CALENDAR_EXHAUSTED = "CALENDAR_EXHAUSTED"
     DEPLOYMENT_STAGING_REFUSED = "DEPLOYMENT_STAGING_REFUSED"
     DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH = "DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH"

@@ -1,4 +1,4 @@
-"""P1-T18 (F-4) — a runtime refusal is a recorded run, and never a clean block after an order.
+"""P1-T18 (F-4, F-2) — a runtime refusal is a recorded run, and a stuck order an incident.
 
 The coordinator recorded a refusal as a `BLOCKED` run only for the exception
 types the composition handed it, and that was `StrategyError` alone. A
@@ -10,8 +10,15 @@ was left in `PLANNING`.
 Some of those refusals can arrive after orders reached the venue: the
 settlement of the batch just sent refuses its fills after the orders are out.
 Recording that as `BLOCKED` would say a gate stopped the run before anything
-happened. These tests drive both kinds through the production composition, the
-real coordinator and the real `paper-ops run-due`, against a temporary root, an
+happened.
+
+F-2: an order the venue reports terminal in a state the order lifecycle cannot
+move it to stays outstanding, and every later plan is refused with
+`FILLS_AWAITING_SETTLEMENT` — failing closed, with nothing pointing at the
+order. Settlement now opens one blocking incident naming it.
+
+These tests drive everything through the production composition, the real
+coordinator and the real `paper-ops` commands, against a temporary root, an
 in-memory score store and a scripted paper venue. Nothing reaches a network, a
 real runtime root, a research database or a broker.
 """
@@ -22,7 +29,7 @@ import json
 import socket
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -56,6 +63,10 @@ LAST_MINUTE = "2026-11-02T14:59:00+00:00"
 #: 16:00 New York on 2026-11-30 and 09:35 on 2026-12-01, in the two-month root.
 NOVEMBER_DECISION = "2026-11-30T21:00:30+00:00"
 NOVEMBER_EXECUTION = "2026-12-01T14:35:00+00:00"
+#: 12:00 New York on the session after the execution: an observation.
+NOVEMBER_3_OBSERVATION = "2026-11-03T17:00:30+00:00"
+#: 12:00 New York on 2026-11-27, an observation in the two-month root.
+NOVEMBER_27_OBSERVATION = "2026-11-27T17:00:30+00:00"
 #: The minute the scripted executions trade in, from its first second.
 FILLS_FROM = datetime(2026, 11, 2, 14, 35, tzinfo=UTC)
 FILL_PRICE = Decimal("99.80")
@@ -94,6 +105,8 @@ class Venue:
 
     #: Symbols whose orders are accepted and never trade.
     working: set[str] = field(default_factory=set)
+    #: Symbols whose orders fill half and keep working.
+    partial: set[str] = field(default_factory=set)
     #: Called with each accepted order, before the venue answers the POST.
     on_order: Callable[[dict[str, Any]], None] | None = None
     #: The pacer the runtime's transport is composed with; `None` is the default.
@@ -204,17 +217,23 @@ class Venue:
             "time_in_force": "day",
         }
         if symbol not in self.working:
-            order["filled_qty"] = order["qty"]
-            order["status"] = "filled"
+            quantity = Decimal(order["qty"])
+            traded = (
+                (quantity / 2).quantize(Decimal("0.000001"), ROUND_DOWN)
+                if symbol in self.partial
+                else quantity
+            )
+            order["filled_qty"] = str(traded)
+            order["status"] = "partially_filled" if symbol in self.partial else "filled"
             self.fills.append(
                 {
                     "id": f"exec-{remote_id}-1",
                     "activity_type": "FILL",
-                    "type": "fill",
+                    "type": "partial_fill" if symbol in self.partial else "fill",
                     "order_id": remote_id,
                     "symbol": symbol,
                     "side": order["side"],
-                    "qty": order["qty"],
+                    "qty": str(traded),
                     "price": str(FILL_PRICE),
                     "transaction_time": (
                         FILLS_FROM + timedelta(seconds=10 + len(self.fills))
@@ -742,3 +761,196 @@ def test_a_gate_refusal_between_two_orders_is_not_blocked(
     assert report.orders_submitted == 1
     assert report.blockers[0].startswith("BLOCKED_OPEN_INCIDENT:")
     assert "BLOCKED" not in run_states(runtime, report.run_id)
+
+
+# --------------------------------------------------------------------------- #
+# AC5 — an order stuck outstanding opens one blocking incident naming it
+# --------------------------------------------------------------------------- #
+
+
+def stuck_order(runtime: Any, db: Session) -> Venue:
+    """CCC fills half, then the venue rejects the rest.
+
+    The execution journal holds CCC `PARTIALLY_FILLED`, and the order lifecycle
+    has no move from there to `REJECTED`, so CCC stays outstanding once the
+    batch's fills are booked.
+    """
+    venue = Venue(partial={"CCC"})
+    decided(runtime, db, venue)
+    outcome = run_slot(runtime, venue=venue, db=db, now=OCTOBER_EXECUTION)
+    assert str(outcome.report.status) == "COMPLETED_PAPER_EXECUTION", outcome.report.blockers
+    venue.order_for("CCC")["status"] = "rejected"
+    return venue
+
+
+def stuck_incidents(runtime: Any) -> list[Any]:
+    """Every incident recorded for a stuck order."""
+    from stock_screener.paper_operations import IncidentStore
+
+    return [
+        incident
+        for incident in IncidentStore(runtime.root).all()
+        if incident.reason_code == "ORDER_STUCK_OUTSTANDING"
+    ]
+
+
+def journal_state_of(runtime: Any, order_id: str) -> str:
+    """Where the runtime's execution journal holds one order."""
+    from stock_screener.execution import ExecutionStore
+
+    store = ExecutionStore(
+        runtime.root / RUNTIME_DIRECTORY / "execution",
+        generation=runtime.binding.execution_journal_generation,
+    )
+    return str(store.load_journal().derive().statuses[order_id].state)
+
+
+def resolve(runtime: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any, incident_id: str) -> str:
+    """Resolve an incident with the real `paper-ops incident resolve`."""
+    from typer.testing import CliRunner
+
+    import stock_screener.cli as cli
+    from stock_screener.cli import app
+
+    monkeypatch.setattr(cli, "_bootstrap", FakeSettings)
+    monkeypatch.chdir(tmp_path)  # the fixture's root is tmp_path / ".operations"
+    result = CliRunner().invoke(
+        app,
+        [
+            "paper-ops",
+            "incident",
+            "resolve",
+            "--id",
+            incident_id,
+            "--note",
+            "read the order at the venue",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_a_stuck_order_opens_one_blocking_incident(
+    paper_two_month_runtime: Any, session: Session, no_network: None
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+
+    incidents = stuck_incidents(runtime)
+    assert len(incidents) == 1
+    assert incidents[0].blocks_submission is True
+    assert str(incidents[0].severity) == "BLOCKING"
+
+
+def test_the_incident_names_the_order_and_both_states(
+    paper_two_month_runtime: Any, session: Session, no_network: None
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+
+    detail = stuck_incidents(runtime)[0].detail
+    assert f"client order id {venue.order_for('CCC')['client_order_id']}" in detail
+    assert "is rejected at the venue, read as REJECTED" in detail
+    assert "the execution journal holds it PARTIALLY_FILLED" in detail
+
+
+def test_the_stuck_order_is_left_where_the_lifecycle_holds_it(
+    paper_two_month_runtime: Any, session: Session, no_network: None
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+
+    order_id = stuck_incidents(runtime)[0].detail.split()[1]
+    assert journal_state_of(runtime, order_id) == "PARTIALLY_FILLED"
+
+
+def test_the_run_that_finds_it_is_blocked_by_it(
+    paper_two_month_runtime: Any, session: Session, no_network: None
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+
+    outcome = run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+
+    assert str(outcome.report.status) == "BLOCKED"
+    assert stuck_incidents(runtime)[0].incident_id in outcome.report.incidents
+    assert "NO_BLOCKING_INCIDENT: BLOCKED_OPEN_INCIDENT" in outcome.report.blockers
+
+
+def test_finding_the_same_order_again_re_detects_the_same_incident(
+    paper_two_month_runtime: Any, session: Session, no_network: None
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+    first = stuck_incidents(runtime)[0]
+
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_27_OBSERVATION)
+
+    incidents = stuck_incidents(runtime)
+    assert [row.incident_id for row in incidents] == [first.incident_id]
+    assert len(incidents[0].history) > len(first.history)
+    assert incidents[0].history[-1].note.startswith("re-detected")
+
+
+def test_incident_resolve_closes_it(
+    paper_two_month_runtime: Any,
+    session: Session,
+    no_network: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+    incident_id = stuck_incidents(runtime)[0].incident_id
+
+    resolve(runtime, monkeypatch, tmp_path, incident_id)
+
+    incident = stuck_incidents(runtime)[0]
+    assert str(incident.status) == "RESOLVED"
+    assert incident.blocks_submission is False
+
+
+def test_the_order_found_stuck_after_resolution_reopens_the_same_incident(
+    paper_two_month_runtime: Any,
+    session: Session,
+    no_network: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    runtime = paper_two_month_runtime
+    venue = stuck_order(runtime, session)
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+    incident_id = stuck_incidents(runtime)[0].incident_id
+    resolve(runtime, monkeypatch, tmp_path, incident_id)
+
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_27_OBSERVATION)
+
+    incidents = stuck_incidents(runtime)
+    assert [row.incident_id for row in incidents] == [incident_id]
+    assert str(incidents[0].status) == "OPEN"
+    assert incidents[0].blocks_submission is True
+    assert incidents[0].history[-1].note.startswith("reopened")
+
+
+def test_an_order_the_lifecycle_can_close_opens_no_incident(
+    paper_two_month_runtime: Any, session: Session, no_network: None
+) -> None:
+    # The same half fill, expired at the close: PARTIALLY_FILLED to EXPIRED is a
+    # move the lifecycle has, so the order settles and nothing is stuck.
+    runtime = paper_two_month_runtime
+    venue = Venue(partial={"CCC"})
+    decided(runtime, session, venue)
+    run_slot(runtime, venue=venue, db=session, now=OCTOBER_EXECUTION)
+    venue.order_for("CCC")["status"] = "expired"
+
+    run_slot(runtime, venue=venue, db=session, now=NOVEMBER_3_OBSERVATION)
+
+    assert stuck_incidents(runtime) == []

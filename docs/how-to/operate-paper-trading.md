@@ -585,6 +585,7 @@ does not stop the run, but the incident is still recorded.
 | `EXECUTION_JOURNAL_INTEGRITY_FAILURE` | **critical, kills.** The execution journal does not verify | escalate |
 | `DUPLICATE_ACCOUNTING_FILL` | **critical, kills.** A fill would be booked twice | escalate |
 | `CONTROL_STATE_UNVERIFIABLE` | **critical, kills.** The kill switch record is missing or unreadable, so the runtime treats itself as killed. This is the real runtime's state today | follow [the first start](#the-first-start): resolve the incidents, then `paper-ops resume`. Do not create or edit the file by hand |
+| `ORDER_STUCK_OUTSTANDING` | **blocking.** The venue reports an order of ours finished in a state the order lifecycle cannot record from where the execution journal holds it, for example rejected after a partial fill. The order stays outstanding, so every new plan is refused with `FILLS_AWAITING_SETTLEMENT`. The incident's detail names the order, its client order id, the venue's state and the journal's | escalate with `paper-ops show-incidents`. Do not touch the order in the broker's site. Resolving the incident (`paper-ops incident resolve`) while the order is still stuck only reopens it at the next run |
 
 ### Operations refusals
 
@@ -695,7 +696,7 @@ refusals of those commands.
 | `OPERATIONS_MODE_FORBIDS_MUTATION` | the run's mode permits no order; in `OBSERVE_ONLY` this is the execution slot's expected result | none in `OBSERVE_ONLY`; otherwise escalate |
 | `FILL_ADMISSION_WOULD_REGRESS` | a venue fill is dated before what the book already holds; nothing of the batch is booked. Refusing an earlier batch, the run is recorded `BLOCKED`; refusing the batch this run just sent, it is recorded `FAILED` with the orders sent | escalate |
 | `FILL_ADMISSION_REFUSED` | accounting would refuse a fill of the batch; nothing of it is booked. Recorded `BLOCKED` or `FAILED` as for `FILL_ADMISSION_WOULD_REGRESS` | escalate |
-| `FILLS_AWAITING_SETTLEMENT` | orders at the venue have not settled into the book, so no new plan is sized. Raised before any order; the run is recorded `BLOCKED` with this code | none if it clears at the next observation; escalate if it persists |
+| `FILLS_AWAITING_SETTLEMENT` | orders at the venue have not settled into the book, so no new plan is sized. Raised before any order; the run is recorded `BLOCKED` with this code | none if it clears at the next observation; escalate if it persists, and check `paper-ops show-incidents` for `ORDER_STUCK_OUTSTANDING` |
 | `BATCH_EXCEEDS_EXECUTION_WINDOW` | the plan has more orders than can be sent before the window closes, so none is sent. The run is recorded `BLOCKED` with this code | escalate |
 | `CALENDAR_EXHAUSTED` | the instant is after the calendar's last session (2028-03-31) | see [The calendar's end](#6-the-calendars-end) |
 | `DEPLOYMENT_STAGING_REFUSED` | `deployment-plan` could not stage where or from what it was asked | read the message; escalate |

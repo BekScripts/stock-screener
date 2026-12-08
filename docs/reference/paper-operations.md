@@ -742,9 +742,20 @@ Limits:
   open** until its submission is resolved. That condition already blocks
   through `remote_state_unknown`.
 - **An order the venue reports terminal but the journal cannot close stays
-  outstanding.** The only such case is a venue reporting `filled` for less
-  than the runtime ordered. It is listed in the settlement outcome, and no new
-  plan is sized while it stands.
+  outstanding.** Two cases are known: a venue reporting `filled` for less than
+  the runtime ordered, and an order rejected after it part-filled, since the
+  lifecycle has no move from `PARTIALLY_FILLED` to `REJECTED`. It is listed in
+  the settlement outcome, and no new plan is sized while it stands.
+
+  Since P1-T18 every settlement that finds one opens a `BLOCKING` incident,
+  `ORDER_STUCK_OUTSTANDING`, naming the local order, its client order id, the
+  venue's status and the state the journal holds. Its id is derived from the
+  code, the client order id and the account, so finding the same order again
+  re-detects the one incident and reopens it if it was resolved. The run that
+  finds it is then blocked by `NO_BLOCKING_INCIDENT`, so the operator sees the
+  order rather than a bare `FILLS_AWAITING_SETTLEMENT` every month. Only an
+  operator resolves it, with `paper-ops incident resolve`. Nothing is forced
+  into the record: the lifecycle's transitions are unchanged.
 
 ### The journal compared with the venue, order by order (P1-T5)
 

@@ -799,6 +799,21 @@ class RuntimeSubmissionAuthority:
             )
 
         remaining = outstanding_orders(execution_journal.derive())
+        # Every order read here is terminal at the venue. One still outstanding
+        # after its fills and its terminal state were recorded is one the order
+        # lifecycle cannot take to where the venue says it is. It is left
+        # outstanding, never forced, and named in a blocking incident, so the
+        # FILLS_AWAITING_SETTLEMENT it causes on every later plan points at it.
+        closed = {str(item.order.order_id): item for item in readings}
+        for left in remaining:
+            if left.order_id in closed:
+                self._record_stuck(
+                    row=closed[left.order_id],
+                    journal_state=left.state,
+                    binding=binding,
+                    run_id=run_id,
+                    now=now,
+                )
         return SettlementOutcome(
             settled=not remaining,
             admitted=admitted,
@@ -879,6 +894,7 @@ class RuntimeSubmissionAuthority:
             venue_state=str(snapshot.reading.state),
             provider_status=str(snapshot.reading.provider_status),
             fills=fills,
+            client_order_id=str(getattr(snapshot, "client_order_id", "") or ""),
         )
 
     def _require_admissible(
@@ -1323,6 +1339,60 @@ class RuntimeSubmissionAuthority:
             ),
         )
 
+    def _record_stuck(
+        self,
+        *,
+        row: _SettledOrder,
+        journal_state: str,
+        binding: PaperOperationsRuntimeBinding,
+        run_id: str,
+        now: str,
+    ) -> None:
+        """Open, or re-detect, the incident naming one stuck order.
+
+        `BLOCKING`, because every new plan is already refused while the order
+        is outstanding; not critical, because nothing about the book is
+        unknown. Its id is derived from the code, the client order id and the
+        account, so finding the same order again re-detects the one incident,
+        and reopens it if an operator resolved it while the order was still
+        stuck. Only an operator resolves it (`paper-ops incident resolve`).
+
+        Args:
+            row: The order as the venue reported it.
+            journal_state: Where the execution journal holds it.
+            binding: The runtime binding, for the account.
+            run_id: The run that found it.
+            now: The operational instant, when no clock was supplied.
+        """
+        from stock_screener.paper_operations import IncidentSeverity, IncidentStore
+
+        order_id = str(row.order.order_id)
+        client_order_id = row.client_order_id or order_id
+        detail = (
+            f"order {order_id} (client order id {client_order_id}) is "
+            f"{row.provider_status} at the venue, read as {row.venue_state}, and the "
+            f"execution journal holds it {journal_state} after every fill and every "
+            "move the order lifecycle permits was recorded. The lifecycle cannot "
+            "record the venue's final state from there, so the order stays "
+            "outstanding and every new plan is refused with FILLS_AWAITING_SETTLEMENT. "
+            "Nothing is forced into the record"
+        )
+        incident = IncidentStore(self.root).record(
+            clock=self.clock if self.clock is not None else _Instant(now),
+            reason_code=Code.ORDER_STUCK_OUTSTANDING,
+            severity=IncidentSeverity.BLOCKING,
+            subject=client_order_id,
+            account_fingerprint=binding.account_binding_fingerprint,
+            detail=detail,
+            run_id=run_id,
+        )
+        self._emit(
+            event=_event("INCIDENT_RECORDED"),
+            run_id=run_id,
+            detail=f"{incident.incident_id} {Code.ORDER_STUCK_OUTSTANDING}: {detail}",
+            evidence=(("incident", incident.fingerprint()),),
+        )
+
     def _record_fill_ingested(
         self,
         *,
@@ -1446,6 +1516,23 @@ def _event(name: str) -> Any:
 
 
 @dataclass(frozen=True)
+class _Instant:
+    """A clock that reads one instant: the run's, when none was supplied."""
+
+    moment: str
+
+    def now(self) -> datetime:
+        """The instant, timezone-aware."""
+        from stock_screener.paper_operations import parse_instant
+
+        return parse_instant(self.moment)
+
+    def iso(self) -> str:
+        """The instant, ISO 8601."""
+        return self.moment
+
+
+@dataclass(frozen=True)
 class _SettledOrder:
     """One outstanding order the venue reports terminal and fully executed.
 
@@ -1455,6 +1542,7 @@ class _SettledOrder:
         venue_state: The local lifecycle state the venue's status maps to.
         provider_status: The status as the venue spelled it.
         fills: `(venue execution, translated fill)` for each execution.
+        client_order_id: The client order id the venue answered for.
     """
 
     order: Any
@@ -1462,6 +1550,7 @@ class _SettledOrder:
     venue_state: str
     provider_status: str
     fills: tuple[tuple[Any, Any], ...]
+    client_order_id: str = ""
 
 
 def _submission_is_settled(outcome: dict[str, Any]) -> bool:

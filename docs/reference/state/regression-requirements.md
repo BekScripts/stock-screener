@@ -791,6 +791,20 @@ composition, the real coordinator and the real `paper-ops run-due`.
 | `test_run_due_reports_a_refusal_after_orders_as_one_failure_line` | `run-due` exits 1 with one `FAILED: FAILED: <code>:` line |
 | `test_a_gate_refusal_between_two_orders_is_not_blocked` | an `OperationsError` that would block, raised after the first order, is `FAILED` too |
 
+P1-T18 pins the stuck-order incident in the same module, with CCC filled in
+part and then rejected by the venue.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_stuck_order_opens_one_blocking_incident` | settlement opens exactly one `BLOCKING` `ORDER_STUCK_OUTSTANDING` incident |
+| `test_the_incident_names_the_order_and_both_states` | it names the client order id, the venue's state and the journal's |
+| `test_the_stuck_order_is_left_where_the_lifecycle_holds_it` | the order stays `PARTIALLY_FILLED`; nothing is forced |
+| `test_the_run_that_finds_it_is_blocked_by_it` | the run that finds it is `BLOCKED` by `NO_BLOCKING_INCIDENT` |
+| `test_finding_the_same_order_again_re_detects_the_same_incident` | a later run re-detects the same incident, never a second one |
+| `test_incident_resolve_closes_it` | `paper-ops incident resolve` resolves it and it stops blocking |
+| `test_the_order_found_stuck_after_resolution_reopens_the_same_incident` | found again after resolution, the same incident reopens |
+| `test_an_order_the_lifecycle_can_close_opens_no_incident` | a part-fill that expires settles, and opens nothing |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing
