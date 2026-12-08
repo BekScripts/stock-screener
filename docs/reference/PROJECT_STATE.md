@@ -124,6 +124,15 @@ reopened rather than crashing the run.
 which is what it does. No cancellation was added. Retrying a blocked slot within
 its window is an owner decision (F-14).
 
+**What the owner reads before arming now matches what the runtime does**
+(P1-T18, built, not yet run on the real runtime). `runtime-status` and the
+install summary list an operator input that is not the bound one as
+`REFUSED AT PIN`, not `COMPLETE`. A runtime refusal is recorded as a `BLOCKED`
+run with its code; one raised after an order reached the venue ends `FAILED`
+with the orders sent, never as a clean block. An order the venue closed in a
+state the order lifecycle cannot record opens one blocking incident naming it.
+Clearing such an order still needs a lifecycle decision.
+
 The day-to-day procedure, and every reason code with a first action, is in the
 [operator runbook](../how-to/operate-paper-trading.md).
 

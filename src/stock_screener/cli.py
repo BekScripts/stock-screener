@@ -10306,7 +10306,6 @@ def paper_ops_runtime_status_command() -> None:
 
     typer.echo("")
     typer.echo("  SUBMISSION READINESS")
-    status = operator_input_status(root)
     history = RuntimeBindingHistory(root)
     try:
         active = active_binding(root)
@@ -10314,12 +10313,19 @@ def paper_ops_runtime_status_command() -> None:
     except RuntimeBindingError as exc:
         active = None
         binding_state = f"UNREADABLE: {exc}"
+    # Checked at the active binding's pins, as composition checks them, so a
+    # present file the binding refuses is listed refused rather than COMPLETE.
+    status = (
+        operator_input_status(root, binding_version=str(active.version), binding=active)
+        if active is not None
+        else operator_input_status(root)
+    )
     rows: list[tuple[str, str]] = [
         ("active binding", binding_state),
         ("supersessions", str(len(history.records()))),
         ("submission authority", "WIRED (paper-ops run-due composes it)"),
         ("request audit root", str(root / AUDIT_DIRECTORY)),
-        ("operator inputs", "COMPLETE" if status.complete else f"MISSING {list(status.missing)}"),
+        ("operator inputs", status.summary()),
     ]
     predecessor = str(getattr(active, "predecessor_fingerprint", "") or "")
     if active is not None and predecessor:

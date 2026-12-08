@@ -1195,6 +1195,28 @@ def paper_cycle_runtime(tmp_path: Path) -> PaperRuntimeRoot:
     )
 
 
+@pytest.fixture
+def paper_two_month_runtime(tmp_path: Path) -> PaperRuntimeRoot:
+    """A bootstrapped, armed paper root whose calendar holds two monthly cycles.
+
+    October's decision on 2026-10-30 executes on 2026-11-02, and November's on
+    2026-11-30 executes on 2026-12-01. The calendar runs to 2026-12-02 so that
+    2026-12-01 is not December's decision session.
+    """
+    return bootstrap_paper_runtime(
+        tmp_path,
+        sessions=(
+            *PAPER_SESSIONS,
+            "2026-11-03",
+            "2026-11-27",
+            "2026-11-30",
+            "2026-12-01",
+            "2026-12-02",
+        ),
+        calendar_name="P1_T18",
+    )
+
+
 def bootstrap_paper_runtime(
     tmp_path: Path, *, sessions: tuple[str, ...], calendar_name: str
 ) -> PaperRuntimeRoot:

@@ -742,9 +742,20 @@ Limits:
   open** until its submission is resolved. That condition already blocks
   through `remote_state_unknown`.
 - **An order the venue reports terminal but the journal cannot close stays
-  outstanding.** The only such case is a venue reporting `filled` for less
-  than the runtime ordered. It is listed in the settlement outcome, and no new
-  plan is sized while it stands.
+  outstanding.** Two cases are known: a venue reporting `filled` for less than
+  the runtime ordered, and an order rejected after it part-filled, since the
+  lifecycle has no move from `PARTIALLY_FILLED` to `REJECTED`. It is listed in
+  the settlement outcome, and no new plan is sized while it stands.
+
+  Since P1-T18 every settlement that finds one opens a `BLOCKING` incident,
+  `ORDER_STUCK_OUTSTANDING`, naming the local order, its client order id, the
+  venue's status and the state the journal holds. Its id is derived from the
+  code, the client order id and the account, so finding the same order again
+  re-detects the one incident and reopens it if it was resolved. The run that
+  finds it is then blocked by `NO_BLOCKING_INCIDENT`, so the operator sees the
+  order rather than a bare `FILLS_AWAITING_SETTLEMENT` every month. Only an
+  operator resolves it, with `paper-ops incident resolve`. Nothing is forced
+  into the record: the lifecycle's transitions are unchanged.
 
 ### The journal compared with the venue, order by order (P1-T5)
 
@@ -996,12 +1007,48 @@ ends with one line after the run summary, and the command exits 1:
 
 - `BLOCKED: <status>: <reason>` for `BLOCKED`, `KILLED`, `PAUSED` and `MISSED`.
   The tick alerts on it once as a block and does not retry;
-- `FAILED: <status>: <reason>` for any other status. No code produces one today.
+- `FAILED: <status>: <reason>` for any other status. Since P1-T18 a run refused
+  after an order reached the venue ends `FAILED` (below).
 
 The status and the reason are the run report's own `status` and `blockers`.
 A slot that already ran reports its recorded status again, as
 `RUN_ALREADY_COMPLETED`, so re-running a blocked slot exits 1 again; it does not
 retry it. "No slot is due" still exits 0.
+
+**A runtime refusal is a recorded run, and never a clean block after an order
+(P1-T18).** The composition root declared only `StrategyError`, so a
+`RuntimeBindingError` from the planner or the submission authority escaped the
+coordinator: `run-due` printed one line and exited 1, but the run journal never
+said why and the run stayed in `PLANNING`. The root now declares
+`RuntimeBindingError` too. What the coordinator records depends on whether the
+run cleared an order for the venue, which it reads from its own journal, not
+from the exception's type: the authority records the gate's permit before every
+order, so a run with no permit sent nothing.
+
+- **Nothing cleared.** The run ends `BLOCKED` with the refusal's code, exactly
+  as a strategy refusal does, and `run-due` prints `BLOCKED: <code>: …` and
+  exits 1.
+- **An order cleared.** The run passes through `EXECUTING` and ends `FAILED`.
+  The transition table has no edge from `EXECUTING` to `BLOCKED`, because a
+  block means a gate stopped the run before anything was sent. The report
+  carries the orders sent and the refusal as its first blocker, the second
+  saying the run is not a clean block, and `run-due` prints
+  `FAILED: FAILED: <code>: …` and exits 1. The tick alerts once and retries
+  nothing. A later invocation of the slot finds it finished, as
+  `RUN_ALREADY_COMPLETED`, so the orders are never sent again. The same applies
+  to an `OperationsError` that would have blocked the run, such as the gate
+  refusing the second order of a batch on an incident opened after the first.
+
+Which `RuntimeBindingError` codes can arrive after an order:
+
+| Raised | Codes | After an order? |
+| --- | --- | --- |
+| The planner, before calling the submission authority | `OPERATIONS_MODE_FORBIDS_MUTATION`, `RUNTIME_STRATEGY_NOT_RESOLVABLE`, `RUNTIME_STRATEGY_MISMATCH`, `SCORE_SNAPSHOT_UNAVAILABLE`, `DECISION_NOT_FOUND`, `DECISION_TAMPERED`, `DECISION_NOT_YET_EXECUTABLE`, `DECISION_EXECUTION_WINDOW_MISSED`, `DECISION_ALREADY_EXECUTED`, `RUNTIME_BINDING_INVALID` (no authority) | never |
+| The submission authority, before its order loop | `OPERATIONS_MODE_FORBIDS_MUTATION`, `RISK_POLICY_NOT_BOUND`, `RUNTIME_STRATEGY_NOT_RESOLVABLE`, `RUNTIME_DEPLOYMENT_UNIVERSE_NOT_AUTHORED`, `RUNTIME_DEPLOYMENT_CAPABILITY_UNPROVEN`, `RUNTIME_IDENTITY_NOT_IN_DEPLOYMENT_UNIVERSE`, `FILLS_AWAITING_SETTLEMENT`, `RISK_OUTPUT_EXCEEDS_STRATEGY_AUTHORITY`, `BATCH_EXCEEDS_EXECUTION_WINDOW`, `STATE_DRIFT_SINCE_APPROVAL`; and `FILL_ADMISSION_REFUSED`, `FILL_ADMISSION_WOULD_REGRESS`, `RUNTIME_BINDING_INVALID` from settling an *earlier* batch | never |
+| The settlement of the batch just sent, re-raised by the planner once the decision is recorded `EXECUTION_SUBMITTED` | `FILL_ADMISSION_REFUSED`, `FILL_ADMISSION_WOULD_REGRESS`, `RUNTIME_BINDING_INVALID` (a fill with no single owner) | **always** |
+
+The last three codes are the only ones that name both cases, which is why the
+coordinator reads the journal rather than the code.
 
 ### Risk reduces; risk never expands
 
@@ -1065,6 +1112,12 @@ with the same code: nothing can show the file is the one it names.
 binding, `operator_input_status` reads every present artefact that binding pins
 at its pin, the risk policy and the symbol mapping alike, and lists each one
 refused. Without a binding it reports presence only, as before.
+
+Since P1-T18 the two screens read before arming check the same pins.
+`paper-ops runtime-status` and `deployment-install`'s runtime summary both pass
+the active binding, so a file refused at its pin reads
+`operator inputs : REFUSED AT PIN ['RISK_POLICY']; composition refuses this
+runtime`, followed by the reader's code and reason, rather than `COMPLETE`.
 
 ### Two timing differences from the research convention
 

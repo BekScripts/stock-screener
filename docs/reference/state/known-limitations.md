@@ -98,6 +98,17 @@ records the same expiry. So `journal_comparison` reads `BREAKS_WARNING` from
 then on. It blocks nothing, and the top-level verdict is unaffected. Changing
 what the reviewed comparison decides is out of P1-T5's scope.
 
+**A stuck order blocks until the code can record it (P1-T18).** An order the
+venue reports terminal in a state the order lifecycle cannot reach from where
+the execution journal holds it — rejected after a partial fill, or `filled` for
+less than was ordered — stays outstanding. Since P1-T18 settlement opens one
+blocking `ORDER_STUCK_OUTSTANDING` incident naming it, so the
+`FILLS_AWAITING_SETTLEMENT` it causes points at its cause. Nothing clears the
+order itself: the lifecycle's transitions are unchanged, and an operator who
+resolves the incident while the order is still stuck sees it reopened by the
+next run. Getting such an order out of the outstanding set needs a decision
+about the lifecycle, which has not been made.
+
 **On a V1 runtime, the staged account identity is tied to the books through a
 digest equality (P1-T4).** A V1 binding records only `account_binding_fingerprint`,
 which also digests capabilities and cannot be reproduced from an identity. The

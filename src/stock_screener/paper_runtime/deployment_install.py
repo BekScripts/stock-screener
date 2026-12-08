@@ -1052,7 +1052,9 @@ def runtime_survey_lines(root: Path) -> tuple[str, ...]:
     files = [row for row in root.rglob("*") if row.is_file()]
     binding = active_binding(root)
     history = RuntimeBindingHistory(root).verify()
-    status = operator_input_status(root, binding_version=str(binding.version))
+    # Checked at the binding's pins, as composition checks them: a present file
+    # the binding refuses is reported refused, never as complete.
+    status = operator_input_status(root, binding_version=str(binding.version), binding=binding)
     return (
         f"  root                      : {root}",
         f"  origin binding            : {origin.get('version', '')}",
@@ -1070,6 +1072,6 @@ def runtime_survey_lines(root: Path) -> tuple[str, ...]:
         f"{str(getattr(binding, 'predecessor_fingerprint', '') or 'none')[:16]}…",
         f"  active strategy           : {binding.strategy_version}",
         f"  chain / anchor verified   : {history['chain_verified']} / {history['anchor_verified']}",
-        "  operator inputs           : "
-        + ("COMPLETE" if status.complete else f"MISSING {list(status.missing)}"),
+        f"  operator inputs           : {status.summary()}",
+        *(f"    {line}" for line in status.detail if line.split(":", 1)[0] in status.refused),
     )

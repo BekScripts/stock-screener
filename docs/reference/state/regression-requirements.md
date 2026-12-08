@@ -762,6 +762,49 @@ The run-due tests are in `tests/integration/test_p1_t14_run_due_calendar.py`.
 | `test_the_2027_year_end_decision_is_executable_on_2028_01_03` | the year-end decision across the unobserved holiday |
 | `test_a_decision_rerun_after_the_calendar_changes_recovers_the_stored_decision` | a retry across a calendar change recovers the stored decision, never decides again |
 
+P1-T18 (added 2026-12-06) pins what the owner reads before arming. The screens
+are in `tests/integration/test_p1_t18_operator_input_screens.py`, over a V4
+runtime installed by the production chain and then hand-edited.
+
+| Test | Protects |
+| --- | --- |
+| `test_runtime_status_reports_a_tampered_risk_policy_refused_at_its_pin` | `runtime-status` lists a risk policy that is not the bound one as `REFUSED AT PIN`, never `COMPLETE` |
+| `test_runtime_status_names_the_code_composition_refuses_with` | it prints `RUNTIME_OPERATOR_INPUT_FINGERPRINT_MISMATCH`, composition's own code |
+| `test_the_install_summary_reports_a_tampered_risk_policy_refused_at_its_pin` | `deployment-install`'s runtime summary says the same |
+| `test_the_install_summary_reports_a_tampered_mapping_the_same_way` | every pinned artefact, not only the risk policy |
+| `test_runtime_status_reports_the_bound_risk_policy_complete` | the bound policy still reads `COMPLETE` |
+
+P1-T18 also pins how a runtime refusal is recorded, in
+`tests/integration/test_p1_t18_runtime_refusals.py`, through the production
+composition, the real coordinator and the real `paper-ops run-due`.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_batch_the_window_cannot_send_is_recorded_blocked_with_its_code` | `BATCH_EXCEEDS_EXECUTION_WINDOW` ends the run `PLANNING → BLOCKED`, `status BLOCKED`, with no order sent |
+| `test_the_blocked_runs_journal_names_the_code` | the `BLOCKED` transition's detail starts with the code |
+| `test_run_due_reports_a_batch_the_window_cannot_send_once_and_exits_one` | `run-due` exits 1 with one `BLOCKED: BATCH_EXCEEDS_EXECUTION_WINDOW:` line |
+| `test_an_execution_over_an_unsettled_batch_is_recorded_blocked_with_its_code` | `FILLS_AWAITING_SETTLEMENT` from the production planner is a recorded `BLOCKED` run and sends nothing |
+| `test_run_due_reports_an_unsettled_batch_once_and_exits_one` | the same through `run-due`: exit 1, one line |
+| `test_a_settlement_refusal_after_the_orders_went_out_is_not_blocked` | a settlement refusal of the batch just sent ends `PLANNING → EXECUTING → FAILED`, never `BLOCKED` |
+| `test_the_failed_run_reports_the_orders_that_went_out_and_the_refusal` | the report carries the orders sent and the refusal's code |
+| `test_the_orders_that_went_out_are_never_submitted_again` | a re-run of that slot is `RUN_ALREADY_COMPLETED` and sends nothing |
+| `test_run_due_reports_a_refusal_after_orders_as_one_failure_line` | `run-due` exits 1 with one `FAILED: FAILED: <code>:` line |
+| `test_a_gate_refusal_between_two_orders_is_not_blocked` | an `OperationsError` that would block, raised after the first order, is `FAILED` too |
+
+P1-T18 pins the stuck-order incident in the same module, with CCC filled in
+part and then rejected by the venue.
+
+| Test | Protects |
+| --- | --- |
+| `test_a_stuck_order_opens_one_blocking_incident` | settlement opens exactly one `BLOCKING` `ORDER_STUCK_OUTSTANDING` incident |
+| `test_the_incident_names_the_order_and_both_states` | it names the client order id, the venue's state and the journal's |
+| `test_the_stuck_order_is_left_where_the_lifecycle_holds_it` | the order stays `PARTIALLY_FILLED`; nothing is forced |
+| `test_the_run_that_finds_it_is_blocked_by_it` | the run that finds it is `BLOCKED` by `NO_BLOCKING_INCIDENT` |
+| `test_finding_the_same_order_again_re_detects_the_same_incident` | a later run re-detects the same incident, never a second one |
+| `test_incident_resolve_closes_it` | `paper-ops incident resolve` resolves it and it stops blocking |
+| `test_the_order_found_stuck_after_resolution_reopens_the_same_incident` | found again after resolution, the same incident reopens |
+| `test_an_order_the_lifecycle_can_close_opens_no_incident` | a part-fill that expires settles, and opens nothing |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

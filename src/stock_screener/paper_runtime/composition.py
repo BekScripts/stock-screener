@@ -576,10 +576,15 @@ def _coordinator(
 ) -> Any:
     """Build the gating coordinator over this runtime's stores.
 
-    `StrategyError` is declared as a refusal: the strategy raises it when it
-    declines to decide, and the coordinator then records the run as blocked
-    with the strategy's code rather than leaving it unfinished. The coordinator
-    imports nothing from `strategies`, so the declaration is made here.
+    `StrategyError` and `RuntimeBindingError` are declared as refusals: the
+    strategy raises the first when it declines to decide, and the planner and
+    the submission authority raise the second when the runtime refuses —
+    `FILLS_AWAITING_SETTLEMENT`, `BATCH_EXCEEDS_EXECUTION_WINDOW` and the rest.
+    The coordinator then records the run as blocked with the refusal's code
+    rather than leaving it unfinished. A refusal raised after an order reached
+    the venue is not recorded as a clean block: the coordinator reads its own
+    journal for that, whatever the exception's type. The coordinator imports
+    nothing from `strategies` or this package, so the declaration is made here.
     """
     from stock_screener.paper_operations import ArmingStore, PaperOperationsCoordinator
     from stock_screener.strategies import StrategyError
@@ -591,7 +596,7 @@ def _coordinator(
         environment=environment,
         arming=ArmingStore(root),
         code_commit=code_commit,
-        refusals=(StrategyError,),
+        refusals=(StrategyError, RuntimeBindingError),
     )
 
 
