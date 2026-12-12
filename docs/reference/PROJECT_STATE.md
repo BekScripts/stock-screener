@@ -136,8 +136,12 @@ Clearing such an order still needs a lifecycle decision.
 The day-to-day procedure, and every reason code with a first action, is in the
 [operator runbook](../how-to/operate-paper-trading.md).
 
-**Owner steps:** set up the Linux mini PC chosen on 2026-12-03 to run at 16:00
-and 09:35 ET and move the data to it, approve the
+**Operations machine:** the Linux mini PC (Ubuntu 26.04 LTS) is set up and
+holds the data, moved from the Mac on 2026-12-12 with every file checksummed
+(P2-T1). Its `make check` matches CI and the runtime reads identically on
+both machines; the score database was migrated to `0031` there.
+
+**Owner steps:** approve the
 refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
 the risk policy, issue a strategy grant for the approved universe (a re-read
 universe always needs a new one), then install and rebind, arm and schedule.
