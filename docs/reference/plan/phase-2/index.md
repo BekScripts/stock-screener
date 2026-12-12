@@ -22,3 +22,5 @@ One file per task, in order:
 - [P2-T4 — Install and rebind](P2-T4-install-and-rebind.md)
 - [P2-T5 — Schedule and observe](P2-T5-schedule-and-observe.md)
 - [P2-T6 — Go/no-go, 2026-12-28](P2-T6-go-no-go-2026-12-28.md)
+- [P2-T7 — Publish a daily operations digest for review](P2-T7-publish-the-daily-digest.md)
+- [P2-T8 — Install the digest and schedule the review](P2-T8-install-the-digest-and-schedule-the-review.md)
