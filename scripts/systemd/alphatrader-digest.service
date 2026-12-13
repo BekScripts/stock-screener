@@ -1,0 +1,36 @@
+# One AlphaTrader daily digest: a read-only copy of the day's paper operations,
+# pushed to the private records repository for review. Started only by
+# alphatrader-digest.timer, or by hand with
+# `sudo systemctl start alphatrader-digest.service`.
+#
+# A template: replace each placeholder listed below before installing. See
+# docs/how-to/publish-the-daily-digest.md.
+#
+#   @USER@     the unprivileged account that owns the repository and the data
+#   @REPO@     absolute path of the repository clone
+#   @UV@       absolute path of the uv executable (`command -v uv`)
+#   @CONFIG@   absolute path of the tick's operator config file (TOML)
+#   @LOG_DIR@  absolute path of the tick's log directory
+#   @RECORDS@  absolute path of the records repository clone
+#
+# A system unit with User=, as the tick's is. systemd sets HOME for that user,
+# so git finds the user's ~/.ssh/config and the records deploy key.
+
+[Unit]
+Description=AlphaTrader daily operations digest
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@REPO@
+ExecStart=@UV@ run --frozen python scripts/publish_ops_digest.py --repo @REPO@ --uv @UV@ --config @CONFIG@ --log-dir @LOG_DIR@ --records @RECORDS@
+# The digest waits up to ten minutes for a running tick, then reads and pushes.
+# Half an hour covers both; a digest killed here harms nothing but the digest.
+TimeoutStartSec=30min
+# A failure is reported by the digest's own alert. The next weekday's run
+# retries a push that failed.
+Restart=no
+NoNewPrivileges=yes
+PrivateTmp=yes
