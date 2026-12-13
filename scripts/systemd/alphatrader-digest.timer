@@ -7,9 +7,12 @@ Description=AlphaTrader daily digest at 16:45 New York
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 16:45:00 America/New_York
-# Unlike the tick's timers, a digest missed while the machine was off may run
-# late: it only reads, and a late digest harms nothing.
-Persistent=true
+# A digest missed while the machine was off must not fire late, as a tick must
+# not. The digest holds the tick's lock while it reads, and a tick that finds
+# the lock held runs nothing for its slot. A late digest could start at any
+# time, including just before a slot, and would cost that slot. It would not
+# recover the missed day either: it is dated the day it runs.
+Persistent=false
 Unit=alphatrader-digest.service
 
 [Install]

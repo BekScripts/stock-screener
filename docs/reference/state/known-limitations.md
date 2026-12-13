@@ -105,7 +105,10 @@ mapping to put one back would be a second reader. A record is "the day's" when
 its file was last modified on that New York date, so a record rewritten later
 appears on the later day, as it then stood, and a copy of the operations root
 that does not preserve modification times would misdate every record. The
-digest is a review copy, not a backup.
+digest is a review copy, not a backup. A digest holds the tick's lock while it
+reads, and a tick that finds the lock held runs nothing for its slot, so a
+digest started at a slot time costs that slot; the timer never fires late for
+that reason, and the how-to warns against a hand run just before a slot.
 
 **A stuck order blocks until the code can record it (P1-T18).** An order the
 venue reports terminal in a state the order lifecycle cannot reach from where

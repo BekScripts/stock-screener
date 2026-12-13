@@ -815,6 +815,12 @@ def test_the_digest_service_is_an_unprivileged_oneshot_running_the_script() -> N
     assert "--records @RECORDS@" in service["ExecStart"]
 
 
+def test_a_digest_missed_while_the_machine_was_off_never_fires_late() -> None:
+    timer = _unit("alphatrader-digest.timer")["Timer"]
+
+    assert timer["Persistent"] == "false"
+
+
 @pytest.mark.parametrize("name", ["alphatrader-digest.service", "alphatrader-digest.timer"])
 def test_no_path_from_a_real_machine_appears_in_the_digest_units(name: str) -> None:
     text = (UNITS / name).read_text(encoding="utf-8")

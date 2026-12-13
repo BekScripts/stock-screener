@@ -149,9 +149,10 @@ TZ=America/New_York systemctl list-timers 'alphatrader-digest*'
 None of these paths may contain a space or a `|`. Enable the timer, not the
 service. `NEXT` shows 16:45 on the next weekday, New York time.
 
-A digest missed while the machine was off runs when it comes back
-(`Persistent=true`). Unlike a tick, a late digest harms nothing. It is dated by
-the New York day on which it runs.
+A digest missed while the machine was off does not run late when it comes back
+(`Persistent=false`), so that day has no digest. You can start one by hand the
+same day, as in step 6; a digest started on a later day is dated that later
+day, not the day it missed.
 
 ## 6. Run one digest by hand
 
@@ -159,6 +160,13 @@ the New York day on which it runs.
 sudo systemctl start alphatrader-digest.service
 journalctl -u alphatrader-digest.service -n 30 --no-pager
 ```
+
+!!! warning "Not just before a slot"
+
+    Do not start a digest by hand in the few minutes before 09:35, 12:00 or
+    16:00 New York time. The digest holds the tick's lock while it reads. A
+    tick that starts then finds the lock held, runs nothing for its slot,
+    exits 3 and alerts, and that slot is not run again.
 
 `start` returns when the digest has finished. The log ends with `pushed` and
 `digest end, exit 0`. The same lines are in
@@ -211,7 +219,10 @@ load are the exception: the secrets are then unknown, so nothing is published.
 
 The alert goes to the tick's `alert_command`, as one argument, with no shell.
 With no `alert_command` configured, a failure is only logged. A digest failure
-never affects the tick or the runtime.
+never affects the tick or the runtime. The one way a digest can affect a tick
+is by running at a slot time: the tick then finds the lock held and runs
+nothing for that slot. The 16:45 timer is clear of every slot, and a missed
+digest never fires late, so only a digest started by hand can do that.
 
 ## Turn the digest off
 
