@@ -40,13 +40,14 @@ Code only; nothing touches a real account. Target: all merged by **2026-12-11**.
 | [P1-T14](phase-1/P1-T14-run-due-on-the-operational-calendar.md) | `run-due` finds its slots on the operational calendar | agent | P1-T6 | merged (#53) |
 | [P1-T15](phase-1/P1-T15-operator-resume-and-incident-resolution.md) | Operator resume and incident resolution (blocks P2-T5) | agent | P1-T14 | merged (#56) |
 | [P1-T16](phase-1/P1-T16-report-every-run-that-did-not-complete.md) | Report every run that did not complete; a kill says what it does | agent | P1-T15 | merged (#57) |
-| [P1-T17](phase-1/P1-T17-extend-the-operational-calendar.md) | Extend the operational calendar through 2028-03-31 (F-11; before 2027-02-15) | agent | P1-T16 | approved (#59) |
-| [P1-T18](phase-1/P1-T18-pre-arming-visibility-fixes.md) | Three things the owner must see before arming (F-2, F-4, F-7; before P3-T1) | agent | P1-T17 | ready after #59 |
+| [P1-T17](phase-1/P1-T17-extend-the-operational-calendar.md) | Extend the operational calendar through 2028-03-31 (F-11; before 2027-02-15) | agent | P1-T16 | merged (#59) |
+| [P1-T18](phase-1/P1-T18-pre-arming-visibility-fixes.md) | Three things the owner must see before arming (F-2, F-4, F-7; before P3-T1) | agent | P1-T17 | merged (#61) |
 
 ### Follow-ups found in review
 
-Small defects found while reviewing Phase 1 PRs. None blocks the first cycle.
-Each becomes a task when it is scheduled.
+Small defects found while reviewing PRs. None blocks the first cycle. Each
+becomes a task when it is scheduled. F-2, F-4 and F-7 were fixed by P1-T18
+(#61), and F-11 by P1-T17 (#59).
 
 | ID | Found in | What |
 | --- | --- | --- |
@@ -65,6 +66,11 @@ Each becomes a task when it is scheduled.
 | F-13 | #54 (P1-T7) | Four listed reason codes have no production raiser (`OPERATIONS_RUN_IDENTITY_MISMATCH`, `OPERATIONS_AUTHORITY_EXCEEDED`, `VENUE_FALLBACK_NOT_AUTHORIZED`, `SOAK_ACTIVATION_PRECONDITION_FAILED`). The runbook marks them. |
 | F-14 | #54 (P1-T7) | A blocked run is final for its slot (`RUN_ALREADY_COMPLETED`), so a transient block at 16:00 loses that month's decision even with time left in the window. Whether a retry inside the window is allowed is an owner decision. |
 | F-15 | #54 (P1-T7) | **Due before 2026-12-31.** The forward-test capture refuses `COMMIT_DRIFT` if HEAD moved since it was armed, while the paper runtime needs current `main`. The orchestrator specifies how both run (likely a separate clone pinned at the armed commit). |
+| F-16 | #61 (P1-T18) | A stuck order (`ORDER_STUCK_OUTSTANDING`) cannot be cleared by the operator. Resolving its incident while the order is still stuck reopens it, and every later plan stays refused. That fails closed, but one stuck order stops the strategy until the order lifecycle gains an operator path. It needs a decision about the lifecycle, so it goes to the owner if it ever happens. |
+| F-17 | #61 (P1-T18) | An `ExecutionError` raised during the post-batch settlement still escapes without a run record. |
+| F-18 | #61 (P1-T18) | A kill between two orders records `orders_submitted` 0. That is the kill path's accounting, which P1-T18 did not touch. |
+| F-19 | #63 (P2-T7) | The digest names a security as `COMPANY:<id>` only, because the execution journal deliberately does not restore a ticker. Add a display-only ticker beside the identity through the existing `read_symbol_mapping`, so a person can read the day's decisions and orders. |
+| F-20 | #63 (P2-T7) | Two small gaps in the digest. The reconciliation export collects only `OSError`, so a report that is not valid UTF-8 ends the digest unpublished (it still alerts and exits 1) instead of landing in `FAILURES.txt`. And the ledger test passes with the day filter removed, because every ledger record in its fixture is stamped the same day. |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
@@ -79,8 +85,8 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-28**.
 | [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
 | [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session from 2026-12-14 | owner + orchestrator | P1-T6, P1-T7, P1-T9, P1-T14, P1-T15, P1-T16, P2-T1, P2-T4 | blocked |
 | [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-28 | owner | P2-T5 | blocked |
-| [P2-T7](phase-2/P2-T7-publish-the-daily-digest.md) | Publish a read-only daily operations digest to a private repository | agent | P1-T6 | ready |
-| [P2-T8](phase-2/P2-T8-install-the-digest-and-schedule-the-review.md) | Install the digest; schedule a weekday Claude review of it (before P2-T5's practice run) | owner + orchestrator | P2-T1, P2-T7 | blocked |
+| [P2-T7](phase-2/P2-T7-publish-the-daily-digest.md) | Publish a read-only daily operations digest to a private repository | agent | P1-T6 | merged (#63) |
+| [P2-T8](phase-2/P2-T8-install-the-digest-and-schedule-the-review.md) | Install the digest; schedule a weekday Claude review of it (after step 1 of P2-T5, before its practice run) | owner + orchestrator | P2-T1, P2-T7, step 1 of P2-T5 | blocked |
 
 ## [Phase 3 — The first paper cycle](phase-3/index.md)
 

@@ -14,6 +14,10 @@ title: P2-T5 — Schedule and observe
 1. Install the scheduler kit on the mini PC by following its how-to page (from
    P1-T6), in `OBSERVE_ONLY` mode, and configure the alert command so a
    failure reaches your phone.
+
+   [P2-T8](P2-T8-install-the-digest-and-schedule-the-review.md), the daily
+   digest and its review, comes here: after this step, and before the practice
+   days in step 3.
 2. **First start, with the timers stopped**
    (`sudo systemctl stop alphatrader-tick-*.timer`). A tick that runs while the
    switch is still `KILLED` reopens incidents you have just resolved.
