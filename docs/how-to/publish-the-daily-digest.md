@@ -188,6 +188,21 @@ A second run on the same day replaces that day's directory. If nothing changed,
 it makes no commit. Every run pushes, so a push that failed is retried by the
 next run.
 
+!!! warning "The mini PC is the only writer of `main`"
+
+    Nothing else may push to `main` of the records repository: not you, not
+    the reviewer, not a GitHub edit. The digest pushes without fetching first.
+    Once `main` holds a commit the mini PC does not have, every push is
+    rejected (`! [rejected] HEAD -> main (fetch first)`), and every digest
+    alerts and exits 1 until you recover. To recover, on the mini PC:
+
+    ```bash
+    git -C ~/alphatrader-records pull --rebase origin main
+    sudo systemctl start alphatrader-digest.service
+    ```
+
+    Mind the warning above about slot times before starting the digest.
+
 ## What a digest holds
 
 | File | What it is |
