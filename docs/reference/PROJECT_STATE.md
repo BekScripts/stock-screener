@@ -6,7 +6,7 @@ title: Project state
 # Project state
 
 One page: what this project is, what works, what does not, and what is next.
-Last reviewed **2026-12-05**. The plan is in the [roadmap](roadmap.md); the
+Last reviewed **2026-12-12**. The plan is in the [roadmap](roadmap.md); the
 history is in the [phase log](state/phase-log.md).
 
 ## What this project is
@@ -140,6 +140,13 @@ The day-to-day procedure, and every reason code with a first action, is in the
 holds the data, moved from the Mac on 2026-12-12 with every file checksummed
 (P2-T1). Its `make check` matches CI and the runtime reads identically on
 both machines; the score database was migrated to `0031` there.
+
+**A daily digest for review is built, not installed** (P2-T7, PR #63). After
+the last slot of each weekday the mini PC can push a read-only, redacted copy of
+the day's operations to a private repository, where a scheduled review reads it
+without reaching the machine: see
+[Publish the daily operations digest](../how-to/publish-the-daily-digest.md).
+Installing it and scheduling the review is P2-T8.
 
 **Owner steps:** approve the
 refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm

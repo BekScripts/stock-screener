@@ -65,8 +65,9 @@ the reviewer reads the digest there. The reviewer never touches the runtime.
 2. **systemd units** under `scripts/systemd/`: a oneshot
    `alphatrader-digest.service` and an `alphatrader-digest.timer` with
    `OnCalendar=Mon..Fri *-*-* 16:45:00 America/New_York`, following the same
-   user-unit choice and placeholders as the tick units. `Persistent=true` is
-   allowed here: a late digest harms nothing.
+   user-unit choice and placeholders as the tick units, and `Persistent=false`
+   as theirs are. This file first allowed `Persistent=true`; see
+   [What review changed](#what-review-changed).
 3. **A how-to page**, `docs/how-to/publish-the-daily-digest.md`, linked from
    the docs navigation, that takes the owner from nothing to a pushed digest:
    - creating the private repository (`BekScripts/alphatrader-records`) on
@@ -139,3 +140,23 @@ the reviewer reads the digest there. The reviewer never touches the runtime.
 ## Done when
 
 The PR is merged. The owner installs it on the mini PC in P2-T8.
+
+Merged as #63 on 2026-12-12.
+
+## What review changed
+
+Two things this file and P2-T8 got wrong were found reviewing #63.
+
+- **A late digest can cost a slot.** This file allowed `Persistent=true` on the
+  grounds that a late digest harms nothing. The digest holds the tick's lock
+  while it reads, and the tick does not wait for that lock: it exits 3 and runs
+  nothing for its slot. A digest started at a slot time, by a late timer or by
+  hand, therefore costs that slot. The timer is `Persistent=false`, and the
+  how-to warns against a hand run just before a slot.
+- **The records repository has one writer.** The digest pushes without
+  fetching, so a commit pushed to `main` from anywhere else makes every later
+  digest push fail. P2-T8 had the reviewer commit into `main`; it now writes to
+  a branch of its own.
+
+Left as follow-ups in the [plan index](../index.md): F-19 (a display ticker
+beside `COMPANY:<id>`) and F-20 (two small gaps in the export and its tests).

@@ -448,7 +448,7 @@ and followed by:
 | --- | --- | --- | --- |
 | 1 | `FAILED:` or `REFUSED:` | a step failed, or the tick refused to start: clock not NTP-synchronised, config file refused, settings did not load, `CALENDAR_EXHAUSTED`, `run-daily` failed, or `run-due` ran a slot other than the one planned | read the dated log; fix the named cause (for the clock: `sudo timedatectl set-ntp true`) |
 | 2 | `BLOCKED: run-due BLOCKED <CODE>` or `BLOCKED: run-due STOPPED <CODE>` | `run-due` refused the run, or the run ended without completing. `<CODE>` is then the run's status (`BLOCKED`, `KILLED`, `PAUSED` or `MISSED`), and the log's `BLOCKED: <status>: <reason>` line names the cause | look `<CODE>`, or the code in the reason, up in [Reason codes](#reason-codes) |
-| 3 | `BUSY:` | the previous tick was still running, so this one ran nothing | read the previous tick in the log |
+| 3 | `BUSY:` | something else held the tick's lock, so this tick ran nothing: the previous tick was still running, or a [daily digest](publish-the-daily-digest.md) was reading | read the previous tick in the log, and `digest-YYYY-MM-DD.log` beside it. Once the lock is free, if the slot's window is still open, start one tick by hand, as after a reboot (below) |
 
 Every run that did not complete is alerted, once, as exit 2 (point 2 at the top
 of this page). It is not retried: a run is final for its slot.

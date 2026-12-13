@@ -41,4 +41,5 @@ status.
 - [P1-T6 — A scheduler kit for the Linux operations machine](P1-T6-scheduler-kit.md)
 - [P1-T7 — The operator runbook](P1-T7-operator-runbook.md)
 
-**Done when** all sixteen are merged and `make check` passes on `main`.
+**Done when** all eighteen are merged and `make check` passes on `main`. All
+eighteen are merged (#27 to #61).
