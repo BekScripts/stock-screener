@@ -98,6 +98,15 @@ records the same expiry. So `journal_comparison` reads `BREAKS_WARNING` from
 then on. It blocks nothing, and the top-level verdict is unaffected. Changing
 what the reviewed comparison decides is out of P1-T5's scope.
 
+**The daily digest names securities by identity and selects by file time
+(P2-T7).** The digest's order summaries show `COMPANY:<id>`, not a ticker: the
+execution journal deliberately does not restore one, and reading the symbol
+mapping to put one back would be a second reader. A record is "the day's" when
+its file was last modified on that New York date, so a record rewritten later
+appears on the later day, as it then stood, and a copy of the operations root
+that does not preserve modification times would misdate every record. The
+digest is a review copy, not a backup.
+
 **A stuck order blocks until the code can record it (P1-T18).** An order the
 venue reports terminal in a state the order lifecycle cannot reach from where
 the execution journal holds it — rejected after a partial fill, or `filled` for

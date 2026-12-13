@@ -17,5 +17,6 @@ does not explain why the design is the way it is; that belongs in
 - [Score and rank the market](score-and-rank.md)
 - [Schedule paper operations on the Linux operations machine](schedule-paper-operations.md)
 - [Operate paper trading day to day](operate-paper-trading.md)
+- [Publish the daily operations digest](publish-the-daily-digest.md)
 - [Add a shared package](add-a-shared-package.md)
 - [Add a configuration setting](add-a-setting.md)

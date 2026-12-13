@@ -1,0 +1,16 @@
+# The daily digest: 16:45 New York, every weekday, after the 16:00 decision
+# slot. It runs whether or not any slot was due, so a weekday with no digest is
+# itself a finding for the reviewer.
+
+[Unit]
+Description=AlphaTrader daily digest at 16:45 New York
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 16:45:00 America/New_York
+# Unlike the tick's timers, a digest missed while the machine was off may run
+# late: it only reads, and a late digest harms nothing.
+Persistent=true
+Unit=alphatrader-digest.service
+
+[Install]
+WantedBy=timers.target

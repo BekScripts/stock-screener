@@ -805,6 +805,23 @@ part and then rejected by the venue.
 | `test_the_order_found_stuck_after_resolution_reopens_the_same_incident` | found again after resolution, the same incident reopens |
 | `test_an_order_the_lifecycle_can_close_opens_no_incident` | a part-fill that expires settles, and opens nothing |
 
+P2-T7 (added 2026-12-12) pins the daily digest, `scripts/publish_ops_digest.py`,
+in `tests/integration/test_p2_t7_daily_digest.py`, against a bootstrapped
+temporary root holding real decision, execution, ledger and reconciliation
+records, and a local bare repository as the push target.
+
+| Test | Protects |
+| --- | --- |
+| `test_no_planted_secret_or_account_id_appears_anywhere_in_the_digest` | a settings secret and `ALPACA_PAPER_ACCOUNT_ID`, planted in the tick log, a record and a command's output, appear nowhere in the written digest |
+| `test_the_real_read_commands_and_exports_leave_the_operations_root_unchanged` | the four real `paper-ops` read commands and the exports leave every file under the root byte-identical and create none |
+| `test_a_held_tick_lock_makes_the_digest_wait_and_then_give_up` | a held tick lock is waited on for the whole limit, then the digest exits 3 having read nothing |
+| `test_only_the_days_orders_are_exported_with_their_fills` | only orders recorded on the digest's New York date are exported, as the journal now holds them |
+| `test_the_request_audit_is_never_exported` | nothing from `.operations/request_audit/` reaches the digest |
+| `test_a_second_run_with_nothing_new_makes_no_commit` | a rerun with nothing new commits nothing |
+| `test_a_second_run_with_something_new_replaces_the_day_and_commits` | a rerun with something new replaces the day's directory and commits |
+| `test_a_failed_push_alerts_once` | a failed push calls the alert command once and exits 1 |
+| `test_sha256sums_matches_every_file_written` | `SHA256SUMS` lists every other file with its digest |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

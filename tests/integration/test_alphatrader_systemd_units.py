@@ -19,7 +19,9 @@ from stock_screener.paper_runtime.operational_calendar import operational_calend
 
 UNITS = Path(__file__).resolve().parents[2] / "scripts" / "systemd"
 SERVICE = UNITS / "alphatrader-tick.service"
-TIMERS = sorted(UNITS.glob("*.timer"))
+# The tick's timers only. The digest's timer (P2-T7) is not a slot and is
+# checked in its own test.
+TIMERS = sorted(UNITS.glob("alphatrader-tick-*.timer"))
 PLACEHOLDERS = {"@USER@", "@REPO@", "@UV@", "@CONFIG@", "@LOG_DIR@"}
 ON_CALENDAR = re.compile(r"^Mon\.\.Fri \*-\*-\* (\d\d:\d\d):00 America/New_York$")
 
