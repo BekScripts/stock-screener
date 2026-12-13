@@ -172,6 +172,14 @@ journalctl -u alphatrader-digest.service -n 30 --no-pager
 `digest end, exit 0`. The same lines are in
 `~/.local/state/alphatrader/tick/digest-YYYY-MM-DD.log`, beside the tick's log.
 
+A hand run on a day with no tick log yet ends `exit 1` instead, and that is
+expected. It happens before the tick timers are started, on a weekend, and on
+a weekday before the 09:35 tick. A missing tick log is a failure because on a
+scheduled weekday it means the ticks did not run. The digest is still written
+and pushed. It holds a `FAILURES.txt` reading `no tick log for YYYY-MM-DD at
+...`, and the alert command is called once with the same message. Any other
+line in `FAILURES.txt` is a real failure.
+
 Find the digest on GitHub, under
 <https://github.com/BekScripts/alphatrader-records/commits/main>: a commit
 named `digest YYYY-MM-DD`, adding the directory `YYYY/MM/YYYY-MM-DD/`.
