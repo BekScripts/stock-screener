@@ -27,3 +27,5 @@ One file per task, in order:
   (done between step 1 of P2-T5 and its practice run)
 - [P2-T9 — Fit the decision-day refresh inside its window](P2-T9-fit-the-decision-day-refresh.md)
   (found by P2-T2; must be installed before the 2026-12-31 decision)
+- [P2-T10 — Resolve a venue symbol listed twice](P2-T10-resolve-repeated-venue-symbols.md)
+  (found by the first staging run, 2026-12-21; blocks P2-T3)
