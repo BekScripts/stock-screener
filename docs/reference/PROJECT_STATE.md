@@ -155,7 +155,15 @@ universe always needs a new one), then install and rebind, arm and schedule.
 
 November's decision (2026-11-30) was not met. The target is the
 **2026-12-31** decision, executing **2027-01-04**, with a go/no-go on
-2026-12-28.
+2026-12-30 (moved from 2026-12-28).
+
+**A blocker found on the operations machine** (P2-T2, 2026-12-20). The
+decision slot gives `run-daily` 30 minutes, and on the mini PC it took
+5 h 55 min. Timed stage by stage, the SEC fundamentals refresh alone takes
+47 minutes, because it asks about every company on every run; everything
+else takes about 3. P2-T9 moves fundamentals to a nightly refresh and has the
+decision slot run the rest. Until it is installed, the 2026-12-31 decision
+cannot run inside its window.
 
 ## What the evidence does not show
 

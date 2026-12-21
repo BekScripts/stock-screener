@@ -44,3 +44,8 @@ title: P2-T5 — Schedule and observe
 
 **Done when** at least ten consecutive sessions ran clean, with every
 incident explained.
+
+**For the 2026-12-31 decision the owner accepted fewer** (2026-12-20). With
+P2-T9 still to build, the timers can start on 2026-12-23 at the earliest,
+which leaves about five sessions before the go/no-go on 2026-12-30. The
+go/no-go weighs how many ran clean, not ten.
