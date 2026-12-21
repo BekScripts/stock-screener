@@ -366,6 +366,12 @@ sends nothing that could change the account. The contract is
 - The paper venue, read twice: the account, then one raw `GET /v2/assets`. The
   transport is built with no request audit, and without one it refuses every
   mutating request before it is sent.
+- The asset list is unfiltered, so a ticker reused after a delisting, a rename
+  or a re-registration is listed once per asset (P2-T10). A symbol listed more
+  than once keeps its one `active` row, the asset the venue routes the symbol
+  to. With no active row it keeps the lowest asset id, whichever order the
+  venue returned them in; that row is inactive and maps as any inactive asset
+  does. The evidence fingerprint is over every row returned.
 
 **What it builds.** It uses the existing builders, unchanged:
 
@@ -387,8 +393,8 @@ file is written.
 | --- | --- |
 | `runtime/*.json` | the six artefacts, in the format each `read_*` function in `operator_inputs.py` accepts, so `read_*(<staging-dir>)` reads them |
 | `evidence/instrument_mapping.json` | the full mapping, every record, for review |
-| `MANIFEST.json` | every file with its SHA-256, its fingerprint and the binding field it would fill; the target binding; the code commit; the read times and evidence fingerprints. `approved` and `installed` are both `false` |
-| `REVIEW.md` | routability and exclusion counts beside the reviewed ones, both fingerprints, the per-identity diff (removed, added, changed), whether the reviewed grant covers the staged universe, and the account identity read |
+| `MANIFEST.json` | every file with its SHA-256, its fingerprint and the binding field it would fill; the target binding; the code commit; the read times and evidence fingerprints; under `evidence.assets.repeated_symbols`, how many symbols were listed more than once and, for each, the asset id kept, its status and the ids set aside. `approved` and `installed` are both `false` |
+| `REVIEW.md` | how many symbols were listed more than once and the first of them, routability and exclusion counts beside the reviewed ones, both fingerprints, the per-identity diff (removed, added, changed), whether the reviewed grant covers the staged universe, and the account identity read |
 
 **The diff** is by durable identity. The reviewed instrument mapping is a
 summary and does not list every routable record, so routability before is read
@@ -402,7 +408,10 @@ every staging even when membership does not; `REVIEW.md` says so.
 - An `--out` inside the operations root.
 - A non-empty `--out`, unless `--overwrite` is given.
 
-Both are checked before the venue or the database is read. With `--overwrite`
+Both are checked before the venue or the database is read. After the read, an
+instrument list that cannot be read, or that lists one symbol with more than
+one active asset, is refused with `DEPLOYMENT_VENUE_UNREADABLE` before a file
+is written: which of two active assets an order would reach is not chosen. With `--overwrite`
 the command's own files are replaced, and anything else in the directory stays
 outside the manifest.
 

@@ -746,7 +746,7 @@ refusals of those commands.
 | `CALENDAR_EXHAUSTED` | the instant is after the calendar's last session (2028-03-31) | see [The calendar's end](#6-the-calendars-end) |
 | `DEPLOYMENT_STAGING_REFUSED` | `deployment-plan` could not stage where or from what it was asked | read the message; escalate |
 | `DEPLOYMENT_REVIEWED_ARTEFACT_MISMATCH` | a reviewed artefact does not digest to its recorded or expected fingerprint | escalate |
-| `DEPLOYMENT_VENUE_UNREADABLE` | the venue's instrument list could not be read | retry the staging later; escalate if it persists |
+| `DEPLOYMENT_VENUE_UNREADABLE` | the venue's instrument list could not be read, or it lists one symbol with more than one active asset (the message names them) | for an unreadable list, retry the staging later; for a symbol with two active assets, escalate: a retry reads the same list |
 | `DEPLOYMENT_INSTALL_REFUSED` | the staging directory cannot be installed | read the message; escalate |
 | `DEPLOYMENT_STAGED_ARTEFACT_MISMATCH` | a staged file does not match its manifest or disagrees with another | escalate. Do not edit the staging directory |
 | `DEPLOYMENT_GRANT_DOES_NOT_COVER_UNIVERSE` | the staged grant does not authorise the staged strategy over the staged universe | escalate; a new grant is the owner's (`paper-ops deployment-grant`) |
@@ -755,6 +755,14 @@ refusals of those commands.
 | `DEPLOYMENT_RISK_POLICY_ALREADY_PRESENT` | the root holds a risk policy the install could only mix with the old binding | escalate; the decision is the owner's |
 | `DEPLOYMENT_INSTALL_INTERRUPTED` | an install step failed after its first write; the message names the state left | run the same `paper-ops deployment-install` again; escalate if it fails again |
 | `DEPLOYMENT_GRANT_REFUSED` | a grant could not be drafted for the staging directory | read the message; escalate |
+
+**The `Repeated symbols` line in a staging's `REVIEW.md`** counts the symbols
+the venue listed more than once, usually a ticker reused after a delisting or a
+rename, and names the first few. For each one, staging kept the row the venue
+routes orders to, its one `active` asset, or with none active the lowest asset
+id, which stays unroutable. `MANIFEST.json` lists every one under
+`evidence.assets.repeated_symbols`, with the asset id kept and the ids set
+aside.
 
 ### Strategy refusals
 
