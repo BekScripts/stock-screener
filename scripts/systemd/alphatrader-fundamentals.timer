@@ -1,0 +1,17 @@
+# The nightly fundamentals refresh: 02:15 New York, Monday to Friday, hours
+# away from every slot (09:35, 12:00, 16:00) and the digest (16:45). The
+# decision slot scores what the night's refresh stored (P2-T9).
+
+[Unit]
+Description=AlphaTrader nightly fundamentals refresh at 02:15 New York
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 02:15:00 America/New_York
+# A refresh missed while the machine was off must not fire late. It takes no
+# lock, so a late one could still be writing fundamentals while a slot scores
+# them. The runbook says how to start one by hand before 09:00 instead.
+Persistent=false
+Unit=alphatrader-fundamentals.service
+
+[Install]
+WantedBy=timers.target

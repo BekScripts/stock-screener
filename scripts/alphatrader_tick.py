@@ -9,8 +9,10 @@ One tick, start to finish:
 4. take an exclusive lock, so two ticks never overlap;
 5. decide what is due from the clock, the operational calendar and the config
    (`plan_tick`, a pure function);
-6. on the last session of the month, at the decision slot, run `run-daily`
-   first, then `paper-ops run-due`; at any other open slot, run `run-due` only;
+6. on the last session of the month, at the decision slot, run
+   `run-daily --skip-fundamentals` first, then `paper-ops run-due`; at any other
+   open slot, run `run-due` only. Fundamentals are refreshed nightly by
+   `refresh_fundamentals.py`, because the refresh does not fit the slot;
 7. on a failure or a block, call the operator's alert command once.
 
 Nothing is retried. A `run-due` that refuses (`BLOCKED: <code>: ...` or
@@ -83,7 +85,11 @@ EXIT_BUSY = 3
 #: The purpose the month-end decision slot carries.
 DECISION_PURPOSE = "STRATEGY_DECISION"
 
-RUN_DAILY: tuple[str, ...] = ("run-daily",)
+#: What the decision slot runs before `run-due` (P2-T9). The fundamentals
+#: refresh takes most of an hour, which the slot's 30-minute window cannot hold,
+#: so it runs nightly instead (`refresh_fundamentals.py`) and the slot scores
+#: what that refresh stored.
+RUN_DAILY: tuple[str, ...] = ("run-daily", "--skip-fundamentals")
 
 #: A refusal line from `run-due` (P1-T9): `BLOCKED: CODE: ...` or `STOPPED: ...`.
 _REFUSAL = re.compile(r"^(BLOCKED|STOPPED): (?:([A-Z][A-Z0-9_]*):)?")
@@ -248,7 +254,8 @@ def plan_tick(now: datetime, calendar: ExecutionCalendar, config: OperatorConfig
         config: The operator's config.
 
     Returns:
-        The plan. A month-end decision slot runs `run-daily` then `run-due`;
+        The plan. A month-end decision slot runs
+        `run-daily --skip-fundamentals` then `run-due`;
         any other open slot runs `run-due`; no open slot runs nothing. An
         instant past the calendar's last session is a refusal: a tick that
         cannot know whether today is a session must say so rather than run

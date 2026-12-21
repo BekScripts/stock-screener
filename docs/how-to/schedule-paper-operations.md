@@ -14,9 +14,14 @@ works out which slot, if any, is open, and runs it:
 | --- | --- | --- |
 | 09:35 | `paper-ops run-due` (the execution) | only on the session after a month-end decision |
 | 12:00 | `paper-ops run-due` (the observation) | every session except a month end |
-| 16:00 | `run-daily`, then `paper-ops run-due` (the decision) | only on the last session of the month |
+| 16:00 | `run-daily --skip-fundamentals`, then `paper-ops run-due` (the decision) | only on the last session of the month |
 
 At any other time, on a weekend or on a market holiday, a tick runs nothing.
+
+A fourth timer refreshes the stored fundamentals at 02:15 New York time on
+weekdays, outside every slot. The refresh asks the SEC about every company and
+takes most of an hour, which the decision slot's 30 minutes cannot hold, so the
+decision slot skips it and scores what the night's refresh stored.
 Sessions and month ends come from the application's operational calendar, and
 slot times and windows from the schedule `run-due` uses. Nothing is configured
 twice.
@@ -99,7 +104,7 @@ uv run --frozen python scripts/alphatrader_tick.py --dry-run \
 ```text
 at 2026-12-31T16:00:05-05:00 (mode OBSERVE_ONLY):
   STRATEGY_DECISION slot for 2026-12-31 is open until 16:30
-  would run: stock-screener run-daily
+  would run: stock-screener run-daily --skip-fundamentals
   would run: stock-screener paper-ops run-due --mode OBSERVE_ONLY
 ```
 
@@ -136,10 +141,65 @@ the service: the service runs only when a timer starts it.
 A tick missed while the machine was off does not run late when it comes back
 (`Persistent=false`). A late run would be refused anyway.
 
+### Install the nightly fundamentals refresh
+
+`alphatrader-fundamentals.timer` starts `alphatrader-fundamentals.service` at
+02:15 New York time, Monday to Friday. The service runs
+`scripts/refresh_fundamentals.py`, which runs `stock-screener
+update-fundamentals` once and writes `fundamentals-YYYY-MM-DD.log` beside the
+tick's logs. It uses the tick's placeholders and the tick's config file, for
+its `alert_command` only. With the variables from the block above still set:
+
+```bash
+for unit in scripts/systemd/alphatrader-fundamentals*; do
+  sed -e "s|@USER@|$USER_NAME|g" -e "s|@REPO@|$REPO|g" -e "s|@UV@|$UV|g" \
+      -e "s|@CONFIG@|$CONFIG|g" -e "s|@LOG_DIR@|$LOG_DIR|g" "$unit" \
+    | sudo tee "/etc/systemd/system/$(basename "$unit")" >/dev/null
+done
+grep -l '@[A-Z_]*@' /etc/systemd/system/alphatrader-fundamentals* || echo "all placeholders filled"
+sudo systemd-analyze verify /etc/systemd/system/alphatrader-fundamentals*
+sudo systemctl daemon-reload
+sudo systemctl enable --now alphatrader-fundamentals.timer
+```
+
+What the units do:
+
+- **No lock.** The refresh never takes the tick's lock, so it can never make a
+  tick wait or find the lock held. It is kept apart from the slots by time
+  instead.
+- **Four hours at most.** systemd stops the service after four hours
+  (`RuntimeMaxSec=4h`), at 06:15 at the latest, so it is never still writing
+  when the 09:35 slot opens. The stop counts as a failure and alerts.
+- **One alert on any failure.** A non-zero exit, the four-hour stop or any
+  error sends one line through the tick's `alert_command`, starting
+  `AlphaTrader fundamentals <date>: FAILED:`, and the service ends failed.
+  Without an `alert_command` the failure is only logged.
+- **Never late.** A refresh missed while the machine was off does not run when
+  it comes back (`Persistent=false`). Start one by hand instead, as below.
+
+Run one by hand to check it, at a time no slot is open. It takes most of an
+hour; `start` returns at once and the refresh runs in the background:
+
+```bash
+sudo systemctl start alphatrader-fundamentals.service
+systemctl status alphatrader-fundamentals.service
+tail -f ~/.local/state/alphatrader/tick/fundamentals-$(TZ=America/New_York date +%F).log
+```
+
+The log ends with `summary: fundamentals: processed=... succeeded=...`, the
+time it took, and `fundamentals refresh end, exit 0`.
+
+**Set `FUNDAMENTALS_PROVIDER=edgar` on the operations machine.** With FMP as
+the fundamentals provider, every company's profile request is metered, and once
+the daily allowance runs out each one is retried and then falls back to EDGAR:
+the run that took 5 h 55 min on 2026-12-14. With `edgar`, FMP is spent only by
+enrichment, which stops at the first response saying the quota is exhausted.
+The setting goes in the machine's `.env`, which only the owner edits.
+
 ## 5. Check the next fire times
 
 ```bash
-TZ=America/New_York systemctl list-timers 'alphatrader-tick-*'
+TZ=America/New_York systemctl list-timers 'alphatrader-tick-*' alphatrader-fundamentals.timer
 ```
 
 `NEXT` shows each timer's next fire time. With `TZ` set, the times are in New
@@ -195,6 +255,14 @@ A tick already running finishes. To turn the schedule back on, run the same
 `enable --now` command as in step 4. To remove it completely, disable the
 timers, delete the four `alphatrader-tick*` files from `/etc/systemd/system`,
 and run `sudo systemctl daemon-reload`.
+
+The nightly fundamentals refresh has its own timer. Without it the decision
+slot scores fundamentals that only grow older, so turn it off only with the
+ticks, or when you mean to refresh by hand:
+
+```bash
+sudo systemctl disable --now alphatrader-fundamentals.timer
+```
 
 Turning the schedule off stops the ticks and nothing else. It does not disarm or
 kill the runtime. Use `paper-ops disarm` or `paper-ops kill` for that.

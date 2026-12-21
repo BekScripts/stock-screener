@@ -406,6 +406,24 @@ class FinancialSnapshotRepository:
             )
         )
 
+    def latest_fetched_at(self) -> datetime | None:
+        """Return when the newest stored period was first fetched, or None.
+
+        This is the newest `created_at` across every company. An upsert that
+        replaces an existing period does not move it, so it records when new
+        fundamentals last arrived, not when a refresh last ran: a refresh that
+        found nothing new leaves it where it was.
+
+        Returns:
+            The instant, in UTC. None when no period is stored. SQLite drops
+            the offset on write, so a value read back without one is the UTC
+            wall clock `_utcnow()` wrote, and is returned as such.
+        """
+        moment = self._session.scalar(select(func.max(FinancialSnapshot.created_at)))
+        if moment is None:
+            return None
+        return moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
     def list_for_company(self, company_id: int) -> list[FinancialSnapshot]:
         """Return every stored period for one company, oldest first."""
         return list(

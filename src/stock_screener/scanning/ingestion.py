@@ -555,6 +555,25 @@ def update_fundamentals(
     return report
 
 
+def skipped_fundamentals_line(session: Session) -> str:
+    """Say that the fundamentals refresh was skipped, and how old the stored data is.
+
+    Printed by `run-daily --skip-fundamentals` in place of the stage's summary.
+    It reads only; the stored fundamentals are left exactly as they are.
+
+    Args:
+        session: Open database session.
+
+    Returns:
+        One line naming the skip and when the newest stored period was first
+        fetched, in UTC, or `unknown` when no stored period records one. A
+        refresh that found nothing new does not move that time.
+    """
+    fetched = FinancialSnapshotRepository(session).latest_fetched_at()
+    when = "unknown" if fetched is None else fetched.isoformat(timespec="seconds")
+    return f"fundamentals: skipped (--skip-fundamentals); newest stored fetched {when}"
+
+
 DEFAULT_TEXT_FILINGS = 6
 """Filings read per company when extracting text.
 

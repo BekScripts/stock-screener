@@ -43,7 +43,7 @@ else:
     tick = _load()
 CALENDAR = operational_calendar()
 RUN_DUE = ("paper-ops", "run-due", "--mode", "OBSERVE_ONLY")
-RUN_DAILY = ("run-daily",)
+RUN_DAILY = ("run-daily", "--skip-fundamentals")
 
 
 def _ny(stamp: str) -> datetime:
