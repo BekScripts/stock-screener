@@ -8,14 +8,16 @@ second ingest duplicates a quarter.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+from sqlalchemy import update
 
 from data_access import (
     Company,
     CompanyRepository,
+    FinancialSnapshot,
     FinancialSnapshotRepository,
     PriceHistoryRepository,
     build_session_factory,
@@ -157,6 +159,52 @@ def test_the_latest_period_end_drives_the_incremental_skip(session: Session) -> 
     session.flush()
 
     assert repo.latest_period_end(company_id) == date(2026, 6, 30)
+
+
+@pytest.mark.integration
+def test_the_latest_fetch_time_is_none_when_no_period_is_stored(session: Session) -> None:
+    _company(session)
+
+    assert FinancialSnapshotRepository(session).latest_fetched_at() is None
+
+
+@pytest.mark.integration
+def test_the_latest_fetch_time_is_the_newest_first_store_in_utc(session: Session) -> None:
+    older, newer = _company(session, "OLD"), _company(session, "NEW")
+    repo = FinancialSnapshotRepository(session)
+    repo.upsert_periods(older, [_period(date(2026, 3, 31), 1.0)])
+    repo.upsert_periods(newer, [_period(date(2026, 6, 30), 2.0)])
+    session.flush()
+    stamps = {
+        older: datetime(2026, 12, 18, 7, 0, tzinfo=UTC),
+        newer: datetime(2026, 12, 19, 7, 15, tzinfo=UTC),
+    }
+    for company_id, stamp in stamps.items():
+        session.execute(
+            update(FinancialSnapshot)
+            .where(FinancialSnapshot.company_id == company_id)
+            .values(created_at=stamp)
+        )
+
+    assert repo.latest_fetched_at() == datetime(2026, 12, 19, 7, 15, tzinfo=UTC)
+
+
+@pytest.mark.integration
+def test_restoring_an_existing_period_does_not_move_the_latest_fetch_time(
+    session: Session,
+) -> None:
+    company_id = _company(session)
+    repo = FinancialSnapshotRepository(session)
+    repo.upsert_periods(company_id, [_period(date(2026, 6, 30), 100.0)])
+    session.flush()
+    session.execute(
+        update(FinancialSnapshot).values(created_at=datetime(2026, 12, 1, 7, 0, tzinfo=UTC))
+    )
+
+    repo.upsert_periods(company_id, [_period(date(2026, 6, 30), 125.0)])
+    session.flush()
+
+    assert repo.latest_fetched_at() == datetime(2026, 12, 1, 7, 0, tzinfo=UTC)
 
 
 @pytest.mark.integration

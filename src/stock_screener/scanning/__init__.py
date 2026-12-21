@@ -15,6 +15,7 @@ Nothing here constructs a provider or a database session. Both are passed in, by
 from stock_screener.scanning.ingestion import (
     IngestionReport,
     select_text_filings,
+    skipped_fundamentals_line,
     update_benchmark,
     update_eligibility_volume,
     update_filing_text,
@@ -33,6 +34,7 @@ __all__ = [
     "format_table",
     "scan_market",
     "select_text_filings",
+    "skipped_fundamentals_line",
     "update_benchmark",
     "update_eligibility_volume",
     "update_filing_text",

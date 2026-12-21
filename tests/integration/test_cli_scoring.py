@@ -8,6 +8,7 @@ history is `INSUFFICIENT_DATA`, which would make every assertion here vacuous.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
@@ -290,6 +291,107 @@ def test_run_daily_ingests_scores_and_ranks_in_one_pass(cli_env: Path) -> None:
     assert "scoring:" in result.output
     assert "XYZ" in result.output
     assert _count(cli_env, "score_snapshots") == 2
+
+
+_STAGES = ("universe:", "market data:", "benchmark SPY:", "fundamentals:", "scoring:", "enrichment")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_LOG_LINE = re.compile(r"^\d{4}-\d{2}-\d{2}T\S+ \[")
+_SCORES = (
+    "select c.ticker, s.score_date, s.score_version, s.scoring_status, s.growth_score, "
+    "s.quality_score, s.valuation_score, s.momentum_score, s.final_score, s.risk_level "
+    "from score_snapshots s join companies c on c.id = s.company_id order by c.ticker"
+)
+
+
+def _stages(output: str) -> list[str]:
+    """The stage each summary line names, in the order printed."""
+    return [stage for line in output.splitlines() for stage in _STAGES if line.startswith(stage)]
+
+
+def _printed(output: str) -> list[str]:
+    """What the command itself printed, minus the fundamentals line and the logs."""
+    return [
+        line
+        for line in output.splitlines()
+        if not line.startswith("fundamentals:") and not _LOG_LINE.match(_ANSI.sub("", line))
+    ]
+
+
+def _scores(database_path: Path) -> list[tuple[Any, ...]]:
+    """Every stored score, without the time it was calculated."""
+    connection = sqlite3.connect(database_path)
+    try:
+        return list(connection.execute(_SCORES).fetchall())
+    finally:
+        connection.close()
+
+
+@pytest.mark.integration
+def test_run_daily_skipping_fundamentals_runs_every_other_stage_in_order(
+    cli_env: Path,
+) -> None:
+    result = CliRunner().invoke(app, ["run-daily", "--skip-fundamentals"])
+
+    assert result.exit_code == 0, result.output
+    assert _stages(result.output) == list(_STAGES)
+    assert _count(cli_env, "financial_snapshots") == 0
+
+
+@pytest.mark.integration
+def test_run_daily_skipping_fundamentals_says_unknown_when_nothing_is_stored(
+    cli_env: Path,
+) -> None:
+    result = CliRunner().invoke(app, ["run-daily", "--skip-fundamentals"])
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "fundamentals: skipped (--skip-fundamentals); newest stored fetched unknown"
+        in result.output
+    )
+
+
+@pytest.mark.integration
+def test_run_daily_skipping_fundamentals_names_when_the_stored_ones_were_fetched(
+    cli_env: Path,
+) -> None:
+    runner = CliRunner()
+    _ingest(runner)
+    connection = sqlite3.connect(cli_env)
+    try:
+        connection.execute("update financial_snapshots set created_at = '2026-12-19 07:15:42'")
+        connection.execute(
+            "update financial_snapshots set created_at = '2026-12-20 07:15:42' "
+            "where id = (select min(id) from financial_snapshots)"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    result = runner.invoke(app, ["run-daily", "--skip-fundamentals"])
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "fundamentals: skipped (--skip-fundamentals); "
+        "newest stored fetched 2026-12-20T07:15:42+00:00" in result.output
+    )
+
+
+@pytest.mark.integration
+def test_run_daily_skipping_fundamentals_scores_and_ranks_exactly_as_run_daily(
+    cli_env: Path,
+) -> None:
+    runner = CliRunner()
+    _ingest(runner)
+    full = runner.invoke(app, ["run-daily"])
+    full_scores = _scores(cli_env)
+
+    skipped = runner.invoke(app, ["run-daily", "--skip-fundamentals"])
+
+    assert (full.exit_code, skipped.exit_code) == (0, 0), full.output + skipped.output
+
+    assert _printed(skipped.output) == _printed(full.output)
+    assert _scores(cli_env) == full_scores
+    assert len(full_scores) == 2
 
 
 @pytest.mark.integration

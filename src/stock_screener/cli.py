@@ -310,6 +310,7 @@ from stock_screener.research import (
 from stock_screener.scanning import (
     format_table,
     scan_market,
+    skipped_fundamentals_line,
     update_benchmark,
     update_eligibility_volume,
     update_filing_text,
@@ -5231,16 +5232,31 @@ def deep_research_run_command(
 def run_daily_command(
     output: OutputOption = None,
     limit: RankingLimitOption = DEFAULT_RANKING_LIMIT,
+    skip_fundamentals: Annotated[
+        bool,
+        typer.Option(
+            "--skip-fundamentals",
+            help=(
+                "Run every stage except the fundamentals refresh, scoring the "
+                "fundamentals already stored. For the decision slot, whose window "
+                "the refresh does not fit; a nightly refresh keeps them current."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Run the whole nightly job: ingest, scan, score, then print the ranking.
 
     Safe to run repeatedly. Every write is an upsert, so a second run in the
     same day updates rows rather than duplicating them — including the day's
     scores.
+
+    With `--skip-fundamentals` the fundamentals stage is replaced by one line
+    saying it was skipped and when the newest stored period was fetched. Every
+    other stage runs as it does without the option, in the same order.
     """
     settings = _bootstrap()
     market_data = build_market_data_provider(settings)
-    fundamentals = build_fundamentals_provider(settings)
+    fundamentals = None if skip_fundamentals else build_fundamentals_provider(settings)
 
     # Each stage commits before the next begins, so a failure in fundamentals
     # does not roll back the prices already stored.
@@ -5257,10 +5273,13 @@ def run_daily_command(
             benchmark_report = update_benchmark(session, market_data, settings)
             typer.echo(f"benchmark {settings.benchmark_symbol}: {benchmark_report.summary()}")
 
-        with session_scope(factory) as session:
-            typer.echo(
-                f"fundamentals: {update_fundamentals(session, fundamentals, settings).summary()}"
-            )
+        if fundamentals is None:
+            with session_scope(factory) as session:
+                typer.echo(skipped_fundamentals_line(session))
+        else:
+            with session_scope(factory) as session:
+                report = update_fundamentals(session, fundamentals, settings)
+                typer.echo(f"fundamentals: {report.summary()}")
 
         with session_scope(factory) as session:
             typer.echo(f"scoring: {score_market(session, settings).summary()}")
