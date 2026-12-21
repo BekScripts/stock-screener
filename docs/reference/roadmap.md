@@ -50,7 +50,7 @@ out on the next session, the fills are booked, and the next morning's
 reconciliation is clean, with no manual step between arming and the result.
 
 **Target:** the 2026-12-31 decision, executing Monday 2027-01-04. If the
-go/no-go on 2026-12-28 says no, the 2027-01-29 decision, executing 2027-02-01.
+go/no-go on 2026-12-30 says no, the 2027-01-29 decision, executing 2027-02-01.
 
 Running the system on 2026-12-01 found three defects that would stop this
 milestone even with every operator step done. They come first.
@@ -109,7 +109,9 @@ milestone even with every operator step done. They come first.
 2. **Run the scheduled observation every session from 2026-12-14.** It submits
    nothing; each run must finish clean. Add `paper-ops runtime-smoke` on the
    same days.
-3. **Go/no-go on Monday 2026-12-28**, after at least ten clean sessions.
+3. **Go/no-go on Wednesday 2026-12-30**, moved from 2026-12-28 on 2026-12-20.
+   The owner accepted about five clean sessions instead of ten for this
+   decision, because the decision-day refresh has to be rebuilt first (P2-T9).
 4. The forward test's first decision is also 2026-12-31 at the close, so it
    rides on the same schedule and the same machine.
 
