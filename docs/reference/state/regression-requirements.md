@@ -822,6 +822,30 @@ records, and a local bare repository as the push target.
 | `test_a_failed_push_alerts_once` | a failed push calls the alert command once and exits 1 |
 | `test_sha256sums_matches_every_file_written` | `SHA256SUMS` lists every other file with its digest |
 
+P2-T9 (added 2026-12-20) pins the decision-day refresh: `run-daily
+--skip-fundamentals` in `tests/integration/test_cli_scoring.py`, the tick's
+decision command in `tests/integration/test_alphatrader_tick_run.py`, the
+stored fetch time in `packages/data-access/tests/test_repositories.py`, and
+the nightly refresh, `scripts/refresh_fundamentals.py`, with its units in
+`tests/integration/test_p2_t9_decision_day_refresh.py`.
+
+| Test | Protects |
+| --- | --- |
+| `test_run_daily_skipping_fundamentals_runs_every_other_stage_in_order` | `run-daily --skip-fundamentals` prints universe, market data, benchmark, the skipped line, scoring and enrichment, in that order, and stores no fundamentals |
+| `test_run_daily_skipping_fundamentals_scores_and_ranks_exactly_as_run_daily` | over the same stored data the option changes no stored score and no printed line but the fundamentals one |
+| `test_run_daily_skipping_fundamentals_names_when_the_stored_ones_were_fetched` | the skipped line names the newest stored `created_at`, in UTC |
+| `test_run_daily_skipping_fundamentals_says_unknown_when_nothing_is_stored` | with no stored quarter the line says `unknown` rather than inventing a time |
+| `test_restoring_an_existing_period_does_not_move_the_latest_fetch_time` | re-storing a quarter leaves the fetch time where its first store put it |
+| `test_month_end_runs_run_daily_without_the_fundamentals_refresh` | the decision slot runs `stock-screener run-daily --skip-fundamentals` |
+| `test_a_failing_run_daily_on_month_end_alerts_once` | a failed decision-day `run-daily` sends exactly one alert; `run-due` is not run |
+| `test_a_held_tick_lock_does_not_delay_the_refresh` | the refresh takes no lock: a held tick lock neither delays nor stops it |
+| `test_a_failed_command_alerts_once_and_exits_non_zero` | a non-zero `update-fundamentals` sends one alert and exits 1 |
+| `test_a_sigterm_stops_the_command_alerts_once_and_exits_non_zero` | the script run as a process and sent SIGTERM, as at `RuntimeMaxSec=`, stops its child, alerts once and exits 1 |
+| `test_the_alert_command_gets_the_message_as_one_argument_with_no_shell` | the alert reaches the command as one argument, through no shell |
+| `test_systemd_stops_the_refresh_after_four_hours` | `RuntimeMaxSec=4h` on a `Type=exec` service, where systemd applies it |
+| `test_the_refresh_ends_before_the_first_slot_of_the_day` | 02:15 plus four hours ends before the earliest tick timer |
+| `test_a_refresh_missed_while_the_machine_was_off_never_fires_late` | the refresh timer has `Persistent=false` |
+
 ### The gate
 
 `make check` — lint, format check, mypy strict, pytest with coverage failing

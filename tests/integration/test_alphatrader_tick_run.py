@@ -239,6 +239,36 @@ def test_month_end_runs_run_daily_before_run_due(harness: Harness) -> None:
 
 
 @pytest.mark.integration
+def test_month_end_runs_run_daily_without_the_fundamentals_refresh(harness: Harness) -> None:
+    # P2-T9: the refresh does not fit the decision window; it runs nightly.
+    harness.clock.now = MONTH_END_CLOSE
+    harness.commands.scripts["paper-ops"] = ([DECIDED], 0)
+
+    harness.run()
+
+    assert harness.commands.ran[0] == (
+        "uv",
+        "run",
+        "--frozen",
+        "stock-screener",
+        "run-daily",
+        "--skip-fundamentals",
+    )
+
+
+@pytest.mark.integration
+def test_a_failing_run_daily_on_month_end_alerts_once(harness: Harness) -> None:
+    _with_alerts(harness)
+    harness.clock.now = MONTH_END_CLOSE
+    harness.commands.scripts["run-daily"] = (["Traceback (most recent call last):"], 1)
+
+    harness.run()
+
+    assert len(harness.alerts.sent) == 1
+    assert "FAILED: run-daily exited 1 for 2026-12-31; run-due not run" in harness.alerts.sent[0][1]
+
+
+@pytest.mark.integration
 def test_a_failing_run_daily_on_month_end_stops_before_run_due(harness: Harness) -> None:
     harness.clock.now = MONTH_END_CLOSE
     harness.commands.scripts["run-daily"] = (["Traceback (most recent call last):"], 1)

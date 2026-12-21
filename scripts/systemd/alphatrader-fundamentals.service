@@ -1,0 +1,43 @@
+# One AlphaTrader nightly fundamentals refresh: `stock-screener
+# update-fundamentals`, run outside every slot because it does not fit the
+# decision slot's window (P2-T9). Started only by
+# alphatrader-fundamentals.timer, or by hand with
+# `sudo systemctl start alphatrader-fundamentals.service`.
+#
+# A template: replace each placeholder listed below before installing. See
+# docs/how-to/schedule-paper-operations.md.
+#
+#   @USER@     the unprivileged account that owns the repository and the data
+#   @REPO@     absolute path of the repository clone
+#   @UV@       absolute path of the uv executable (`command -v uv`)
+#   @CONFIG@   absolute path of the tick's operator config file (TOML)
+#   @LOG_DIR@  absolute path of the tick's log directory
+#
+# A system unit with User=, as the tick's and the digest's are.
+
+[Unit]
+Description=AlphaTrader nightly fundamentals refresh
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# Not oneshot, as the tick and the digest are: systemd ignores RuntimeMaxSec=
+# for a oneshot service. With exec the service is running for as long as the
+# refresh is, and the limit below applies to it.
+Type=exec
+User=@USER@
+WorkingDirectory=@REPO@
+ExecStart=@UV@ run --frozen python scripts/refresh_fundamentals.py --repo @REPO@ --uv @UV@ --config @CONFIG@ --log-dir @LOG_DIR@
+# Started at 02:15 New York, stopped at 06:15 at the latest: hours before the
+# 09:35 slot, so a refresh is never still writing when a slot opens. The stop is
+# a SIGTERM; the refresh passes it on to update-fundamentals, logs the stop as
+# a failure and sends its one alert. The unit ends failed with result "timeout".
+RuntimeMaxSec=4h
+# Time allowed after that SIGTERM to end and send the alert, before SIGKILL.
+TimeoutStopSec=2min
+# A failure is reported by the refresh's own alert. A second refresh started
+# automatically could run into the morning; the runbook says when to start one
+# by hand.
+Restart=no
+NoNewPrivileges=yes
+PrivateTmp=yes

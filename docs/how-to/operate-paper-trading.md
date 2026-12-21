@@ -98,7 +98,7 @@ York time; slots and windows come from the schedule `run-due` uses
 
 | When | Tick runs | Window | What it writes | How to confirm |
 | --- | --- | --- | --- | --- |
-| Last session of the month, 16:00 | `run-daily`, then `paper-ops run-due` (`STRATEGY_DECISION`) | 30 minutes | the day's scores (`run-daily`); one frozen decision under `.operations/runtime/decisions/`; run-journal entries; a reconciliation report under `.operations/runtime/reconciliations/` | the log shows `slot : STRATEGY_DECISION for <date>` with a `COMPLETED_*` status; `runtime-status` shows `last decision : <date> … (DECIDED)` and the pending execution session |
+| Last session of the month, 16:00 | `run-daily --skip-fundamentals`, then `paper-ops run-due` (`STRATEGY_DECISION`) | 30 minutes | the day's scores (`run-daily`); one frozen decision under `.operations/runtime/decisions/`; run-journal entries; a reconciliation report under `.operations/runtime/reconciliations/` | the log shows `slot : STRATEGY_DECISION for <date>` with a `COMPLETED_*` status; `runtime-status` shows `last decision : <date> … (DECIDED)` and the pending execution session |
 | Next session, 09:35 | `paper-ops run-due` (`STRATEGY_EXECUTION`) | 25 minutes | in `EXTERNAL_PAPER`, the orders sent, in the execution journal (`.operations/runtime/execution/`) and the request audit (`.operations/request_audit/`) | `status : COMPLETED_PAPER_EXECUTION` and `mutations` above 0; `runtime-status` shows `last decision : … (EXECUTION_SUBMITTED)`, or `(EXECUTION_COMPLETED)` if every order had already finished |
 | Every session that is not a month end, 12:00, including the execution session | `paper-ops run-due` (`SESSION_OBSERVATION`) | 120 minutes | a finished batch's fills, admitted to the accounting ledger (`.operations/runtime/portfolio/`); a reconciliation report | `status : COMPLETED_*`; `paper-ops status` shows `open incidents : 0`; once the batch is booked, `runtime-status` shows `(EXECUTION_COMPLETED)` and no pending execution |
 
@@ -114,6 +114,43 @@ Points to know:
   at 12:00 keeps the batch open until it expires at that day's close, so the
   book may change only at the next session's 12:00 observation. While a batch is
   open, a reconciliation verdict of `PENDING_SETTLEMENT` is not a break.
+- **Decision day runs on the night's fundamentals.** In order:
+  1. 02:15: the nightly refresh (`alphatrader-fundamentals.service`) runs
+     `update-fundamentals` and logs to `fundamentals-YYYY-MM-DD.log`. It
+     finishes by 06:15 at the latest.
+  2. 16:00: the tick runs `run-daily --skip-fundamentals`: universe, prices,
+     the benchmark, scoring and enrichment, everything except the fundamentals
+     refresh, which does not fit the 30-minute window.
+  3. If `run-daily` succeeds, the tick runs `paper-ops run-due`, which takes
+     the decision. If it fails, `run-due` is not run and the tick alerts once.
+
+  In the tick log, `run-daily` prints this line where the fundamentals summary
+  would be:
+
+  ```text
+  fundamentals: skipped (--skip-fundamentals); newest stored fetched 2026-12-31T07:41:09+00:00
+  ```
+
+  The time, in UTC, is when the newest stored quarter was first fetched. It
+  moves only when a refresh finds a new filing, so on a quiet night it can be
+  days old even though the refresh ran. Whether the night's refresh ran is in
+  `fundamentals-YYYY-MM-DD.log`, which ends with
+  `fundamentals refresh end, exit 0`. `unknown` means no stored quarter records
+  a fetch time; on the operations machine that would be a fault worth
+  escalating.
+- **When the nightly refresh alerts** (`AlphaTrader fundamentals <date>:
+  FAILED: ...`): read `fundamentals-YYYY-MM-DD.log`, fix the named cause, and
+  start the refresh again by hand, **before 09:00** so it is done long before
+  any slot:
+
+  ```bash
+  sudo systemctl start alphatrader-fundamentals.service
+  ```
+
+  If it cannot finish, do nothing more. The decision then runs on the previous
+  day's fundamentals, which is acceptable for one day. Tell the orchestrator. Never start a
+  refresh after 09:00 on a decision day: it takes no lock and could still be
+  writing at 16:00.
 - **The decision needs that session's scores.** `run-daily` stores them first.
   If they are missing, the decision is refused with
   `REQUIRED_OPERATIONAL_INPUT_MISSING` (in `EXTERNAL_PAPER`) or
@@ -420,18 +457,21 @@ it.
 
 The runtime runs on the Linux mini PC (plan task P2-T1) under the three
 `systemd` timers from [the scheduling how-to](schedule-paper-operations.md):
-09:35, 12:00 and 16:00 New York time on weekdays.
+09:35, 12:00 and 16:00 New York time on weekdays. A fourth,
+`alphatrader-fundamentals.timer`, refreshes the fundamentals at 02:15.
 
 **Check the timers and the logs:**
 
 ```bash
-TZ=America/New_York systemctl list-timers 'alphatrader-tick-*'
+TZ=America/New_York systemctl list-timers 'alphatrader-tick-*' alphatrader-fundamentals.timer
 systemctl status alphatrader-tick.service
 journalctl -u alphatrader-tick.service --since today --no-pager
 tail -n 50 ~/.local/state/alphatrader/tick/tick-$(TZ=America/New_York date +%F).log
+systemctl status alphatrader-fundamentals.service
+tail -n 20 ~/.local/state/alphatrader/tick/fundamentals-$(TZ=America/New_York date +%F).log
 ```
 
-All three timers must be listed with a `NEXT` time.
+All four timers must be listed with a `NEXT` time.
 
 **Check what a tick would do at an instant**, without running anything:
 
@@ -452,6 +492,11 @@ and followed by:
 
 Every run that did not complete is alerted, once, as exit 2 (point 2 at the top
 of this page). It is not retried: a run is final for its slot.
+
+An alert starting `AlphaTrader fundamentals <date>: FAILED:` is the nightly
+refresh, not a tick: `update-fundamentals` failed, was stopped at its four-hour
+limit, or could not start. See *When the nightly refresh alerts* under
+[The monthly cycle](#2-the-monthly-cycle).
 
 **After a power cut or a reboot:**
 

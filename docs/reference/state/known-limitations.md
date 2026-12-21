@@ -110,6 +110,17 @@ reads, and a tick that finds the lock held runs nothing for its slot, so a
 digest started at a slot time costs that slot; the timer never fires late for
 that reason, and the how-to warns against a hand run just before a slot.
 
+**A decision scores the fundamentals refreshed the night before (P2-T9).** The
+decision slot runs `run-daily --skip-fundamentals`, because the fundamentals
+refresh takes most of an hour and the slot's window is 30 minutes. The scores a
+month-end decision reads use fundamentals stored by the 02:15 refresh that
+night, so a filing made during the decision day is not in them; it reaches the
+strategy at the next month's decision. If the night's refresh failed and could
+not be rerun by 09:00, the decision uses the previous night's fundamentals. The
+skipped line names when the newest stored quarter was first fetched, which a
+refresh that found nothing new does not move; whether the refresh ran is in its
+own log.
+
 **A stuck order blocks until the code can record it (P1-T18).** An order the
 venue reports terminal in a state the order lifecycle cannot reach from where
 the execution journal holds it — rejected after a partial fill, or `filled` for
