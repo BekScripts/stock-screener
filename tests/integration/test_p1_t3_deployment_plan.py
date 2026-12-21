@@ -615,8 +615,10 @@ def test_no_run_path_module_imports_the_staging_command() -> None:
 # P2-T10 — a venue symbol listed more than once
 # --------------------------------------------------------------------------- #
 
-#: A reused ticker's old asset: inactive, not tradable, on the same exchange.
-RETIRED_AAA = asset("AAA", id="asset-aaa-0-retired", status="inactive", tradable=False)
+#: A reused ticker's old asset: inactive, not tradable, on the same exchange. Its
+#: id sorts below the active row's `asset-aaa`, so keeping the lowest id would
+#: keep this row: only the active rule keeps the other one.
+RETIRED_AAA = asset("AAA", id="asset-aa0-retired", status="inactive", tradable=False)
 
 
 def _with(*extra: dict[str, Any], first: bool = False) -> list[dict[str, Any]]:
@@ -728,7 +730,7 @@ def test_the_manifest_records_each_resolved_symbol_with_the_ids_kept_and_set_asi
                 "symbol": "AAA",
                 "kept": "asset-aaa",
                 "kept_status": "active",
-                "set_aside": ["asset-aaa-0-retired"],
+                "set_aside": ["asset-aa0-retired"],
             },
             {
                 "symbol": "ZZZ",
