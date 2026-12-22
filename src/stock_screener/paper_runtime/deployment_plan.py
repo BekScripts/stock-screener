@@ -48,6 +48,7 @@ __all__ = [
     "REVIEW_FILENAME",
     "SOURCE_SCORE_VERSION",
     "SOURCE_UNIVERSE",
+    "RepeatedSymbol",
     "StagedDeployment",
     "VenueEvidence",
     "preflight_staging",
@@ -84,6 +85,39 @@ _ROUTABLE_STATUSES = frozenset({"MEMBER", "WHOLE_SHARE_ONLY"})
 
 
 @dataclass(frozen=True)
+class RepeatedSymbol:
+    """A symbol the venue listed more than once, and which row was kept.
+
+    A ticker reused after a delisting, a rename or a re-registration appears in
+    the unfiltered asset list once per asset: one inactive row and one active
+    one. The venue routes an order for the symbol to its active asset, so that
+    row is kept. With no active row, the lowest asset id is kept, so the choice
+    does not depend on the order the venue returned them in; it is inactive
+    whichever is kept.
+
+    Attributes:
+        symbol: The upper-cased venue symbol.
+        kept: The venue asset id of the row kept.
+        kept_status: That row's `status`, as the venue gave it.
+        set_aside: The venue asset ids of the other rows, sorted.
+    """
+
+    symbol: str
+    kept: str
+    kept_status: str
+    set_aside: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        """Return the resolution as a JSON-safe mapping."""
+        return {
+            "symbol": self.symbol,
+            "kept": self.kept,
+            "kept_status": self.kept_status,
+            "set_aside": list(self.set_aside),
+        }
+
+
+@dataclass(frozen=True)
 class VenueEvidence:
     """What the paper venue said, and the evidence for each read.
 
@@ -98,6 +132,8 @@ class VenueEvidence:
         account_identity: The account identity, as P2.3.1J defines it.
         venue_binding_fingerprint: The digest of the venue binding the reads
             were made through, with its default capabilities.
+        repeated: Each symbol the venue listed more than once, with the row
+            kept for it, in symbol order. Empty when every symbol is listed once.
     """
 
     assets: dict[str, dict[str, Any]]
@@ -109,6 +145,7 @@ class VenueEvidence:
     account_request_id: str
     account_identity: Any
     venue_binding_fingerprint: str
+    repeated: tuple[RepeatedSymbol, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -135,6 +172,13 @@ def read_venue(adapter: Any, *, now: str) -> VenueEvidence:
     venue's asset id, and a fractionability the venue did not state, which is
     not the same as `false`.
 
+    The list is read unfiltered, so a reused ticker appears once per asset. A
+    symbol listed more than once keeps its one `active` row, or with none
+    active its lowest asset id, and the resolution is recorded in `repeated`.
+    Two active rows for one symbol are refused: which of them an order would
+    reach is not chosen here. The evidence fingerprint is over every row the
+    venue returned, whichever were kept.
+
     Args:
         adapter: The certified paper adapter, over a transport with no request
             audit — which refuses every mutation.
@@ -145,7 +189,8 @@ def read_venue(adapter: Any, *, now: str) -> VenueEvidence:
 
     Raises:
         RuntimeBindingError: `DEPLOYMENT_VENUE_UNREADABLE` if the instrument
-            list cannot be read, is not a list, or names one symbol twice.
+            list cannot be read, is not a list, or lists one symbol with more
+            than one active row.
     """
     from stock_screener.execution.external import (
         ASSETS_PATH,
@@ -164,19 +209,7 @@ def read_venue(adapter: Any, *, now: str) -> VenueEvidence:
             "read as unmapped",
         )
     rows = [row for row in response.body if isinstance(row, dict) and row.get("symbol")]
-    assets: dict[str, dict[str, Any]] = {}
-    repeated: set[str] = set()
-    for row in rows:
-        symbol = str(row["symbol"]).strip().upper()
-        if symbol in assets:
-            repeated.add(symbol)
-        assets[symbol] = row
-    if repeated:
-        raise RuntimeBindingError(
-            Code.DEPLOYMENT_VENUE_UNREADABLE,
-            f"the venue lists {sorted(repeated)[:5]} more than once. Which asset a "
-            "symbol routes to is not chosen here",
-        )
+    assets, repeated = _resolve_repeats(rows)
     listing = ExternalReadEvidence.of(rows, response, received_at=now)
     return VenueEvidence(
         assets=assets,
@@ -188,7 +221,70 @@ def read_venue(adapter: Any, *, now: str) -> VenueEvidence:
         account_request_id=str(account.request_id or ""),
         account_identity=account_identity_of(adapter.binding),
         venue_binding_fingerprint=adapter.binding.binding_fingerprint(),
+        repeated=repeated,
     )
+
+
+def _is_active(row: dict[str, Any]) -> bool:
+    """Whether the venue reports a row `active`, read as the mapping builder reads it."""
+    return str(row.get("status", "")).lower() == "active"
+
+
+def _asset_id(row: dict[str, Any]) -> str:
+    return str(row.get("id", ""))
+
+
+def _resolve_repeats(
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], tuple[RepeatedSymbol, ...]]:
+    """Key the venue's rows by symbol, resolving a symbol listed more than once.
+
+    Args:
+        rows: The venue's asset rows, each carrying a symbol.
+
+    Returns:
+        Upper-cased symbol to the row kept for it, in the order the venue first
+        listed each symbol, and each repeated symbol's resolution, in symbol
+        order. A symbol listed once keeps its row as is.
+
+    Raises:
+        RuntimeBindingError: `DEPLOYMENT_VENUE_UNREADABLE` naming every symbol
+            listed with more than one active row.
+    """
+    listed: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        listed.setdefault(str(row["symbol"]).strip().upper(), []).append(row)
+
+    assets: dict[str, dict[str, Any]] = {}
+    repeated: list[RepeatedSymbol] = []
+    ambiguous: list[str] = []
+    for symbol, group in listed.items():
+        if len(group) == 1:
+            assets[symbol] = group[0]
+            continue
+        active = [row for row in group if _is_active(row)]
+        if len(active) > 1:
+            ambiguous.append(symbol)
+            continue
+        kept = active[0] if active else min(group, key=_asset_id)
+        assets[symbol] = kept
+        repeated.append(
+            RepeatedSymbol(
+                symbol=symbol,
+                kept=_asset_id(kept),
+                kept_status=str(kept.get("status", "")),
+                set_aside=tuple(sorted(_asset_id(row) for row in group if row is not kept)),
+            )
+        )
+    if ambiguous:
+        named = sorted(ambiguous)
+        more = f" (+{len(named) - 5} more)" if len(named) > 5 else ""
+        raise RuntimeBindingError(
+            Code.DEPLOYMENT_VENUE_UNREADABLE,
+            f"the venue lists {named[:5]}{more} with more than one active asset. "
+            "Which of them an order routes to is not chosen here",
+        )
+    return assets, tuple(sorted(repeated, key=lambda row: row.symbol))
 
 
 def score_identities(db: Any, *, as_of: date) -> dict[int, str]:
@@ -686,6 +782,10 @@ def _manifest(
                 "read_at": venue.assets_received_at,
                 "request_id": venue.assets_request_id,
                 "listed": len(venue.assets),
+                "repeated_symbols": {
+                    "count": len(venue.repeated),
+                    "resolved": [row.as_json() for row in venue.repeated],
+                },
             },
             "identities": {
                 "source": SOURCE_UNIVERSE,
@@ -746,6 +846,7 @@ def _review(
         f"`{venue.account_identity.fingerprint()[:16]}…`.",
         f"- Instrument list read at `{venue.assets_received_at}` "
         f"({len(venue.assets)} assets), evidence `{venue.assets_fingerprint[:16]}…`.",
+        _repeated_line(venue.repeated),
         f"- Candidates: {len(mapping.records)} identities, {SOURCE_UNIVERSE} "
         f"as of `{mapping.universe_as_of}` (reviewed: {baseline.candidates} as of "
         f"`{baseline.universe_as_of}`).",
@@ -822,6 +923,19 @@ def _review(
         "",
     ]
     return "\n".join(lines)
+
+
+def _repeated_line(repeated: tuple[RepeatedSymbol, ...]) -> str:
+    """One review line saying how many symbols the venue listed more than once."""
+    if not repeated:
+        return "- Repeated symbols: none; the venue listed every symbol once."
+    first = ", ".join(row.symbol for row in repeated[:5])
+    more = f" and {len(repeated) - 5} more" if len(repeated) > 5 else ""
+    return (
+        f"- Repeated symbols: {len(repeated)}, each resolved to its one active asset, "
+        f"or with none active its lowest asset id: {first}{more}. Every resolution "
+        "is listed under `evidence.assets.repeated_symbols` in `MANIFEST.json`."
+    )
 
 
 def _account_line(*, binding: Any, venue: VenueEvidence) -> str:

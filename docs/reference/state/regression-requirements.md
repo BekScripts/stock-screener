@@ -506,6 +506,7 @@ temporary root, a temporary score store and a scripted paper venue.
 | `test_a_non_empty_out_is_refused_without_overwrite` | an earlier staging is never overwritten silently |
 | `test_an_out_inside_the_operations_root_is_refused` | staging cannot land in the runtime root |
 | `test_no_run_path_module_imports_the_staging_command` | no run re-derives a universe from the venue |
+| `test_the_mapping_from_a_resolved_symbol_equals_the_mapping_from_its_active_row_alone`, `test_a_symbol_with_no_active_row_keeps_the_lowest_asset_id_in_either_order`, `test_a_symbol_with_two_active_rows_is_refused_naming_it` (P2-T10, added 2026-12-21) | a symbol the venue lists more than once maps to its one active row exactly as if listed alone; with none active, to the lowest asset id whatever the order; with two active rows, staging refuses `DEPLOYMENT_VENUE_UNREADABLE` naming it |
 
 P1-T4 (added 2026-12-02) pins `PAPER_DEPLOYMENT_INSTALL_V1` in
 `tests/integration/test_p1_t4_deployment_install.py`. These tests stage with

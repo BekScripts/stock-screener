@@ -609,3 +609,176 @@ def test_no_run_path_module_imports_the_staging_command() -> None:
                 importers.append(path.name)
 
     assert importers == []
+
+
+# --------------------------------------------------------------------------- #
+# P2-T10 — a venue symbol listed more than once
+# --------------------------------------------------------------------------- #
+
+#: A reused ticker's old asset: inactive, not tradable, on the same exchange. Its
+#: id sorts below the active row's `asset-aaa`, so keeping the lowest id would
+#: keep this row: only the active rule keeps the other one.
+RETIRED_AAA = asset("AAA", id="asset-aa0-retired", status="inactive", tradable=False)
+
+
+def _with(*extra: dict[str, Any], first: bool = False) -> list[dict[str, Any]]:
+    """The reviewed venue with extra rows, after it or before it."""
+    return [*extra, *REVIEWED_ASSETS] if first else [*REVIEWED_ASSETS, *extra]
+
+
+def _resolved(plan: Plan) -> dict[str, Any]:
+    body: dict[str, Any] = plan.manifest["evidence"]["assets"]["repeated_symbols"]
+    return body
+
+
+def _evidence(plan: Plan) -> dict[str, Any]:
+    body: dict[str, Any] = json.loads(
+        (plan.out / "evidence/instrument_mapping.json").read_text("utf-8")
+    )
+    return body
+
+
+def test_a_venue_listing_every_symbol_once_records_no_repeats(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    plan = run_plan(staging)
+
+    assert plan.exit_code == 0, plan.output
+    assert _resolved(plan) == {"count": 0, "resolved": []}
+    assert "- Repeated symbols: none; the venue listed every symbol once." in plan.review
+
+
+@pytest.mark.parametrize("first", [False, True], ids=["retired-last", "retired-first"])
+def test_a_symbol_listed_inactive_and_active_maps_to_the_active_row(
+    paper_runtime: Any, staging: dict[str, Any], first: bool
+) -> None:
+    staging["venue"].assets = _with(RETIRED_AAA, first=first)
+
+    plan = run_plan(staging)
+
+    assert plan.exit_code == 0, plan.output
+    record = next(row for row in _evidence(plan)["records"] if row["identity_id"] == 1)
+    assert (record["provider_asset_id"], record["routability"]) == ("asset-aaa", "ROUTABLE")
+
+
+def test_the_mapping_from_a_resolved_symbol_equals_the_mapping_from_its_active_row_alone(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    alone = run_plan(staging, out=staging["out"].parent / "active-row-alone")
+    staging["venue"].assets = _with(RETIRED_AAA)
+
+    resolved = run_plan(staging)
+
+    assert resolved.exit_code == 0, resolved.output
+    assert _evidence(resolved)["mapping_fingerprint"] == _evidence(alone)["mapping_fingerprint"]
+    assert resolved.fingerprint("SYMBOL_MAPPING") == alone.fingerprint("SYMBOL_MAPPING")
+    # The universe fingerprint digests the read time, so its members are compared.
+    assert (
+        read_deployment_universe(resolved.out).members
+        == read_deployment_universe(alone.out).members
+    )
+
+
+@pytest.mark.parametrize("first", [False, True], ids=["low-id-last", "low-id-first"])
+def test_a_symbol_with_no_active_row_keeps_the_lowest_asset_id_in_either_order(
+    paper_runtime: Any, staging: dict[str, Any], first: bool
+) -> None:
+    low = asset("DDD", id="asset-ddd-a", status="inactive", tradable=False)
+    high = asset("DDD", id="asset-ddd-b", status="inactive", tradable=False)
+    others = [row for row in REVIEWED_ASSETS if row["symbol"] != "DDD"]
+    staging["venue"].assets = [low, *others, high] if first else [high, *others, low]
+
+    plan = run_plan(staging)
+
+    assert plan.exit_code == 0, plan.output
+    assert _resolved(plan)["resolved"] == [
+        {
+            "symbol": "DDD",
+            "kept": "asset-ddd-a",
+            "kept_status": "inactive",
+            "set_aside": ["asset-ddd-b"],
+        }
+    ]
+    record = next(row for row in _evidence(plan)["records"] if row["identity_id"] == 4)
+    assert (record["provider_asset_id"], record["routability"]) == ("asset-ddd-a", "INACTIVE")
+
+
+def test_a_symbol_with_two_active_rows_is_refused_naming_it(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    staging["venue"].assets = _with(asset("BBB", id="asset-bbb-2"), RETIRED_AAA)
+
+    plan = run_plan(staging)
+
+    assert plan.exit_code == 1
+    assert "STOPPED: DEPLOYMENT_VENUE_UNREADABLE: the venue lists ['BBB'] with more" in plan.output
+    assert not plan.out.exists()
+
+
+def test_the_manifest_records_each_resolved_symbol_with_the_ids_kept_and_set_aside(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    retired_zzz = asset("ZZZ", id="asset-zzz-0", status="inactive", tradable=False)
+    staging["venue"].assets = _with(retired_zzz, RETIRED_AAA)
+
+    plan = run_plan(staging)
+
+    assert _resolved(plan) == {
+        "count": 2,
+        "resolved": [
+            {
+                "symbol": "AAA",
+                "kept": "asset-aaa",
+                "kept_status": "active",
+                "set_aside": ["asset-aa0-retired"],
+            },
+            {
+                "symbol": "ZZZ",
+                "kept": "asset-zzz",
+                "kept_status": "active",
+                "set_aside": ["asset-zzz-0"],
+            },
+        ],
+    }
+
+
+def test_the_review_shows_how_many_symbols_were_resolved_and_the_first_of_them(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    staging["venue"].assets = _with(RETIRED_AAA)
+
+    plan = run_plan(staging)
+
+    assert "- Repeated symbols: 1, each resolved to its one active asset" in plan.review
+    assert ": AAA. Every resolution is listed under" in plan.review
+
+
+def test_the_instrument_list_fingerprint_covers_the_rows_set_aside(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    alone = run_plan(staging, out=staging["out"].parent / "active-row-alone")
+    staging["venue"].assets = _with(RETIRED_AAA)
+    resolved = run_plan(staging, out=staging["out"].parent / "resolved")
+    staging["venue"].assets = _with({**RETIRED_AAA, "exchange": "NYSE"})
+
+    edited = run_plan(staging)
+
+    fingerprints = {
+        plan.manifest["evidence"]["assets"]["fingerprint"] for plan in (alone, resolved, edited)
+    }
+    assert len(fingerprints) == 3
+
+
+def test_resolving_a_repeat_still_makes_only_two_reads(
+    paper_runtime: Any, staging: dict[str, Any]
+) -> None:
+    before = tree_digest(paper_runtime.root)
+    staging["venue"].assets = _with(RETIRED_AAA)
+
+    plan = run_plan(staging)
+
+    assert [(row["method"], row["path"]) for row in plan.venue.calls] == [
+        ("GET", "/v2/account"),
+        ("GET", "/v2/assets"),
+    ]
+    assert tree_digest(paper_runtime.root) == before

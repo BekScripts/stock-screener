@@ -103,6 +103,7 @@ from .deployment_install import (
 )
 from .deployment_plan import (
     DEPLOYMENT_STAGING_VERSION,
+    RepeatedSymbol,
     StagedDeployment,
     VenueEvidence,
     preflight_staging,
@@ -295,6 +296,7 @@ __all__ = [
     "RebindPlan",
     "RebindRecord",
     "ReconciliationComposition",
+    "RepeatedSymbol",
     "ResumeEvidence",
     "RiskPolicyCandidate",
     "RiskTransformation",
