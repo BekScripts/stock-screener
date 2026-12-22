@@ -71,6 +71,9 @@ becomes a task when it is scheduled. F-2, F-4 and F-7 were fixed by P1-T18
 | F-18 | #61 (P1-T18) | A kill between two orders records `orders_submitted` 0. That is the kill path's accounting, which P1-T18 did not touch. |
 | F-19 | #63 (P2-T7) | The digest names a security as `COMPANY:<id>` only, because the execution journal deliberately does not restore a ticker. Add a display-only ticker beside the identity through the existing `read_symbol_mapping`, so a person can read the day's decisions and orders. |
 | F-20 | #63 (P2-T7) | Two small gaps in the digest. The reconciliation export collects only `OSError`, so a report that is not valid UTF-8 ends the digest unpublished (it still alerts and exits 1) instead of landing in `FAILURES.txt`. And the ledger test passes with the day filter removed, because every ledger record in its fixture is stamped the same day. |
+| F-21 | P2-T3 (2026-12-21) | Companies that stopped trading stay active and keep being scored on stale prices: ROKU (last price 2026-11-06), KVUE (2026-10-30), BKH and NWE (2026-11-13) were all `SCORED` on 2026-12-15. Staging leaves them out, because the venue no longer lists them, so trading is safe; scoring or the universe update should drop a company whose prices stopped. |
+| F-22 | P2-T2 (2026-12-20) | A score is dated by the UTC date, so a run started after 19:00 New York is dated the next day. The 16:00 decision slot is not affected. |
+| F-23 | #66 (P2-T9) | With `--skip-fundamentals`, the printed time is when new fundamentals last arrived, not when the refresh last ran, and on a decision day valuation uses the stored profile market cap from the night's refresh (the previous close). |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
@@ -82,14 +85,14 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-30** (th
 | --- | --- | --- | --- | --- |
 | [P2-T1](phase-2/P2-T1-choose-the-machine.md) | Set up the mini PC (decided 2026-12-03: dedicated Linux mini PC) and move the data | owner | — | done 2026-12-12 |
 | [P2-T2](phase-2/P2-T2-time-the-daily-data-run.md) | Time the daily data run on the real universe | owner | — | done 2026-12-20: too slow, see P2-T9 |
-| [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3, P1-T11, P2-T1, P2-T10 | blocked |
-| [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | blocked |
-| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session until the go/no-go (about five sessions for 2026-12-31, owner's decision 2026-12-20) | owner + orchestrator | P1-T6, P1-T7, P1-T9, P1-T14, P1-T15, P1-T16, P2-T1, P2-T4 | blocked |
+| [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3, P1-T11, P2-T1, P2-T10 | done 2026-12-21: 1,701 members, grant signed |
+| [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | done 2026-12-21: V1 → V4 |
+| [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session until the go/no-go (about five sessions for 2026-12-31, owner's decision 2026-12-20) | owner + orchestrator | P1-T6, P1-T7, P1-T9, P1-T14, P1-T15, P1-T16, P2-T1, P2-T4 | in progress: armed `OBSERVE_ONLY`, resumed and timers on 2026-12-21 |
 | [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-30 (moved from 2026-12-28) | owner | P2-T5, P2-T9 | blocked |
 | [P2-T7](phase-2/P2-T7-publish-the-daily-digest.md) | Publish a read-only daily operations digest to a private repository | agent | P1-T6 | merged (#63) |
 | [P2-T8](phase-2/P2-T8-install-the-digest-and-schedule-the-review.md) | Install the digest; schedule a weekday Claude review of it (after step 1 of P2-T5, before its practice run) | owner + orchestrator | P2-T1, P2-T7, step 1 of P2-T5 | blocked |
 | [P2-T9](phase-2/P2-T9-fit-the-decision-day-refresh.md) | Fit the decision-day refresh inside its 30-minute window: nightly fundamentals, `run-daily --skip-fundamentals` at 16:00 | agent | P1-T6, P2-T7 | merged (#66) |
-| [P2-T10](phase-2/P2-T10-resolve-repeated-venue-symbols.md) | Resolve a venue symbol listed twice (263 on 2026-12-21; 23 scored), which stops staging | agent | P1-T3 | ready; merge by 2026-12-22 |
+| [P2-T10](phase-2/P2-T10-resolve-repeated-venue-symbols.md) | Resolve a venue symbol listed twice (263 on 2026-12-21; 23 scored), which stops staging | agent | P1-T3 | merged (#68) |
 
 ## [Phase 3 — The first paper cycle](phase-3/index.md)
 

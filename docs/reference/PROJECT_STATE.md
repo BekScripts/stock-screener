@@ -31,7 +31,7 @@ The goal is a system that trades by itself. **It does not do that yet.**
 | Forward test (records decisions, places no orders) | 0 valid observations | The 2026-09-30 decision was missed. Next decision: **2026-12-31, 16:00 New York**. [Capture pipeline](prospective-capture.md) |
 | Portfolio risk engine, accounting books, execution engine | Built, tested offline | [Risk engine](portfolio-risk-engine.md), [accounting](portfolio-accounting.md), [execution](execution-engine.md) |
 | Connection to the Alpaca paper account | Proven once | One authorised order went out and was booked on 2026-10-07. The paper book was opened on 2026-10-10 with $91,636.94 cash and no positions |
-| Unattended paper trading | **Has never completed one cycle** | The runtime is bound to V1, not armed, and its control state is `KILLED`. Both 20-session trials stopped at 0 of 20. [Paper operations](paper-operations.md) |
+| Unattended paper trading | **Has never completed one cycle** | Since 2026-12-21 the runtime is bound to V4 (strategy V2, 1,701-name universe), armed `OBSERVE_ONLY`, `ACTIVE`, with its timers on the mini PC; no observe-only session has run yet. Both 20-session trials stopped at 0 of 20. [Paper operations](paper-operations.md) |
 | Review of the paper deployment code | 9 findings, all fixed in code | The last one: reconciliation now compares the broker's orders and fills with the runtime's execution journal (P1-T5). Not yet run against the paper account. [Phase log](state/phase-log.md), P2.3.1K |
 | Live trading with real money | Absent, not just disabled | No live endpoint, flag or fallback exists, and no configuration can add one. [Things not to change](state/do-not-change.md) |
 
@@ -112,8 +112,8 @@ coordinator ends every run `KILLED` while the switch is not `ACTIVE`, in
 `paper-ops resume` sets the switch to `ACTIVE` through
 `require_resume_authorized`. It does so only after a reconciliation it runs
 itself returns `RECONCILED`, and only with no blocking incident open. It does
-not arm. The real runtime, `KILLED / CONTROL_STATE_UNVERIFIABLE` today, still
-has to be taken through it for P2-T5. A resolved incident that recurs is now
+not arm. The real runtime was taken through it on 2026-12-21: no incident was
+open, reconciliation returned `RECONCILED`, and it resumed `KILLED -> ACTIVE`. A resolved incident that recurs is now
 reopened rather than crashing the run.
 
 **Every run that did not complete now alerts, and a kill says what it does**
@@ -162,8 +162,15 @@ decision slot gives `run-daily` 30 minutes, and on the mini PC it took
 5 h 55 min. Timed stage by stage, the SEC fundamentals refresh alone takes
 47 minutes, because it asks about every company on every run; everything
 else takes about 3. P2-T9 moves fundamentals to a nightly refresh and has the
-decision slot run the rest. Until it is installed, the 2026-12-31 decision
-cannot run inside its window.
+decision slot run the rest. It is merged (#66) and its nightly timer runs on
+the mini PC since 2026-12-21; the decision-time run has not been timed yet.
+
+**Installed and started on 2026-12-21** (P2-T3 to P2-T5). Staging found the
+venue listing 263 symbols twice (fixed by P2-T10, #68). The owner approved a
+1,701-name universe as of 2026-12-15 and signed its grant; the deployment
+moved the binding from V1 to V4 directly; the runtime was armed
+`OBSERVE_ONLY`, resumed and its timers enabled. A hand tick that evening found
+nothing due and exited 0. Nothing has traded.
 
 ## What the evidence does not show
 

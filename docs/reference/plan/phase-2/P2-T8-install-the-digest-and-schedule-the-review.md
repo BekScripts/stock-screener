@@ -49,10 +49,14 @@ that page says `~/alpha-trader`, the clone on the mini PC is `~/stock-screener`.
 **The reviewer never pushes to `main` of the records repository.** The mini PC
 is the only writer of `main`. The digest pushes without fetching, so one commit
 from anywhere else makes every later digest push fail until the clone is
-repaired by hand (found reviewing #63; the how-to gives the repair). The
-verdict therefore goes to a branch of its own, `reviews`, as
-`YYYY/MM/YYYY-MM-DD/REVIEW.md`. Only the reviewer writes that branch, and it is
-never merged into `main`.
+repaired by hand (found reviewing #63; the how-to gives the repair).
+
+**The verdict is a GitHub issue in the records repository** (the owner's
+choice, 2026-12-21: issues read best on a phone). One issue per reviewed
+weekday, titled `YYYY-MM-DD: healthy` or `YYYY-MM-DD: N findings`, with the
+checklist result and a link to that day's digest folder. A healthy day's issue
+is closed by the reviewer; an issue with findings stays open until the owner
+closes it. An issue is not a commit, so it cannot break the digest's push.
 
 The reviewer only reads the digest. It never connects to the mini PC, never
 runs a `paper-ops` command and never changes the runtime.
