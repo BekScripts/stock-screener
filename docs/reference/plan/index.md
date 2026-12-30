@@ -65,7 +65,7 @@ becomes a task when it is scheduled. F-2, F-4 and F-7 were fixed by P1-T18
 | F-12 | #51 (P1-T6) | The forward-test capture commands have no clock times, so the tick cannot run them. P1-T7 now covers the manual steps for 2026-12-31. |
 | F-13 | #54 (P1-T7) | Four listed reason codes have no production raiser (`OPERATIONS_RUN_IDENTITY_MISMATCH`, `OPERATIONS_AUTHORITY_EXCEEDED`, `VENUE_FALLBACK_NOT_AUTHORIZED`, `SOAK_ACTIVATION_PRECONDITION_FAILED`). The runbook marks them. |
 | F-14 | #54 (P1-T7) | A blocked run is final for its slot (`RUN_ALREADY_COMPLETED`), so a transient block at 16:00 loses that month's decision even with time left in the window. Whether a retry inside the window is allowed is an owner decision. |
-| F-15 | #54 (P1-T7) | **Due before 2026-12-31.** The forward-test capture refuses `COMMIT_DRIFT` if HEAD moved since it was armed, while the paper runtime needs current `main`. The orchestrator specifies how both run (likely a separate clone pinned at the armed commit). |
+| F-15 | #54 (P1-T7) | **Due before 2026-12-31.** The forward-test capture refuses `COMMIT_DRIFT` if HEAD moved since it was armed, while the paper runtime needs current `main`. The orchestrator specifies how both run (likely a separate clone pinned at the armed commit). A second clone at `703cf84` is proposed in [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md#f-15-how-the-forward-test-capture-runs-proposed-2026-12-29), for the owner to decide. |
 | F-16 | #61 (P1-T18) | A stuck order (`ORDER_STUCK_OUTSTANDING`) cannot be cleared by the operator. Resolving its incident while the order is still stuck reopens it, and every later plan stays refused. That fails closed, but one stuck order stops the strategy until the order lifecycle gains an operator path. It needs a decision about the lifecycle, so it goes to the owner if it ever happens. |
 | F-17 | #61 (P1-T18) | An `ExecutionError` raised during the post-batch settlement still escapes without a run record. |
 | F-18 | #61 (P1-T18) | A kill between two orders records `orders_submitted` 0. That is the kill path's accounting, which P1-T18 did not touch. |
@@ -74,6 +74,7 @@ becomes a task when it is scheduled. F-2, F-4 and F-7 were fixed by P1-T18
 | F-21 | P2-T3 (2026-12-21) | Companies that stopped trading stay active and keep being scored on stale prices: ROKU (last price 2026-11-06), KVUE (2026-10-30), BKH and NWE (2026-11-13) were all `SCORED` on 2026-12-15. Staging leaves them out, because the venue no longer lists them, so trading is safe; scoring or the universe update should drop a company whose prices stopped. |
 | F-22 | P2-T2 (2026-12-20) | A score is dated by the UTC date, so a run started after 19:00 New York is dated the next day. The 16:00 decision slot is not affected. |
 | F-23 | #66 (P2-T9) | With `--skip-fundamentals`, the printed time is when new fundamentals last arrived, not when the refresh last ran, and on a decision day valuation uses the stored profile market cap from the night's refresh (the previous close). |
+| F-24 | P2-T6 (2026-12-29) | `paper-ops status` prints `last clean reconcile : never` on a runtime whose every observation reconciled clean: no production code sets `last_clean_reconciliation`. Set it from the latest `RECONCILED` report, or drop the line. |
 
 ## [Phase 2 — Install and rehearse](phase-2/index.md)
 
@@ -88,7 +89,7 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-30** (th
 | [P2-T3](phase-2/P2-T3-stage-review-and-approve-the-deployment.md) | Stage the deployment, review it, approve it | owner + orchestrator | P1-T3, P1-T11, P2-T1, P2-T10 | done 2026-12-21: 1,701 members, grant signed |
 | [P2-T4](phase-2/P2-T4-install-and-rebind.md) | Install the deployment and rebind | owner | P1-T4, P2-T3 | done 2026-12-21: V1 → V4 |
 | [P2-T5](phase-2/P2-T5-schedule-and-observe.md) | Install the schedule; observe every session until the go/no-go (about five sessions for 2026-12-31, owner's decision 2026-12-20) | owner + orchestrator | P1-T6, P1-T7, P1-T9, P1-T14, P1-T15, P1-T16, P2-T1, P2-T4 | in progress: armed `OBSERVE_ONLY`, resumed and timers on 2026-12-21 |
-| [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-30 (moved from 2026-12-28) | owner | P2-T5, P2-T9 | blocked |
+| [P2-T6](phase-2/P2-T6-go-no-go-2026-12-28.md) | Go/no-go for the first paper cycle, 2026-12-30 (moved from 2026-12-28) | owner | P2-T5, P2-T9 | owner: go recommended on three conditions (2026-12-29) |
 | [P2-T7](phase-2/P2-T7-publish-the-daily-digest.md) | Publish a read-only daily operations digest to a private repository | agent | P1-T6 | merged (#63) |
 | [P2-T8](phase-2/P2-T8-install-the-digest-and-schedule-the-review.md) | Install the digest; schedule a weekday Claude review of it (after step 1 of P2-T5, before its practice run) | owner + orchestrator | P2-T1, P2-T7, step 1 of P2-T5 | blocked |
 | [P2-T9](phase-2/P2-T9-fit-the-decision-day-refresh.md) | Fit the decision-day refresh inside its 30-minute window: nightly fundamentals, `run-daily --skip-fundamentals` at 16:00 | agent | P1-T6, P2-T7 | merged (#66) |
