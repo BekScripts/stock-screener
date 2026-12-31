@@ -9,10 +9,12 @@ One tick, start to finish:
 4. take an exclusive lock, so two ticks never overlap;
 5. decide what is due from the clock, the operational calendar and the config
    (`plan_tick`, a pure function);
-6. on the last session of the month, at the decision slot, run
-   `run-daily --skip-fundamentals` first, then `paper-ops run-due`; at any other
-   open slot, run `run-due` only. Fundamentals are refreshed nightly by
-   `refresh_fundamentals.py`, because the refresh does not fit the slot;
+6. at an open slot, run `paper-ops run-due` and nothing else. On the last
+   session of the month, from 08:30 until 09:25, run `run-daily` alone: the
+   decision admits only scores computed by 16:00, so they are computed before
+   the open, from completed sessions' bars. That step belongs to the tick and is
+   not a slot of the runtime's schedule. Fundamentals are refreshed nightly by
+   `refresh_fundamentals.py`;
 7. on a failure or a block, call the operator's alert command once.
 
 Nothing is retried. A `run-due` that refuses (`BLOCKED: <code>: ...` or
@@ -50,7 +52,7 @@ import shutil
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 from zoneinfo import ZoneInfo
@@ -82,14 +84,19 @@ EXIT_FAILED = 1
 EXIT_BLOCKED = 2
 EXIT_BUSY = 3
 
-#: The purpose the month-end decision slot carries.
-DECISION_PURPOSE = "STRATEGY_DECISION"
+#: The purpose of the pre-open scoring step (P2-T11). A tick concept only: the
+#: runtime's schedule has no such slot, and its fingerprint does not know it.
+PRE_DECISION_PURPOSE = "PRE_DECISION_SCORE"
 
-#: What the decision slot runs before `run-due` (P2-T9). The fundamentals
-#: refresh takes most of an hour, which the slot's 30-minute window cannot hold,
-#: so it runs nightly instead (`refresh_fundamentals.py`) and the slot scores
-#: what that refresh stored.
-RUN_DAILY: tuple[str, ...] = ("run-daily", "--skip-fundamentals")
+#: When that step may start, New York time: at or after the first, before the
+#: second. It ends before the 09:30 open.
+PRE_DECISION_OPENS = time(8, 30)
+PRE_DECISION_CLOSES = time(9, 25)
+
+#: What it runs. The fundamentals refresh takes most of an hour, so it runs
+#: nightly instead (`refresh_fundamentals.py`, P2-T9). The bar bound keeps a
+#: partial pre-market bar dated the decision session out of the scores.
+RUN_DAILY: tuple[str, ...] = ("run-daily", "--skip-fundamentals", "--bars-before-score-date")
 
 #: A refusal line from `run-due` (P1-T9): `BLOCKED: CODE: ...` or `STOPPED: ...`.
 _REFUSAL = re.compile(r"^(BLOCKED|STOPPED): (?:([A-Z][A-Z0-9_]*):)?")
@@ -231,8 +238,8 @@ class TickPlan:
         local_time: The instant, in New York time.
         commands: `stock-screener` argument lists to run, in order. Empty when
             nothing is due.
-        session: The session of the open slot, or empty.
-        purpose: The open slot's purpose, or empty.
+        session: The session of the open slot or pre-open step, or empty.
+        purpose: The open slot's purpose, `PRE_DECISION_SCORE`, or empty.
         refusal: Why the tick must run nothing and fail, or empty.
         reason: One line saying why this is the plan.
     """
@@ -254,12 +261,11 @@ def plan_tick(now: datetime, calendar: ExecutionCalendar, config: OperatorConfig
         config: The operator's config.
 
     Returns:
-        The plan. A month-end decision slot runs
-        `run-daily --skip-fundamentals` then `run-due`;
-        any other open slot runs `run-due`; no open slot runs nothing. An
-        instant past the calendar's last session is a refusal: a tick that
-        cannot know whether today is a session must say so rather than run
-        nothing quietly for months.
+        The plan. Any open slot runs `run-due` alone. With no slot open, the
+        pre-open window on a month's last session runs `run-daily` alone, and
+        any other instant runs nothing. An instant past the calendar's last
+        session is a refusal: a tick that cannot know whether today is a session
+        must say so rather than run nothing quietly for months.
 
     Raises:
         ValueError: `now` is naive.
@@ -280,18 +286,39 @@ def plan_tick(now: datetime, calendar: ExecutionCalendar, config: OperatorConfig
     schedule = tick_schedule(calendar)
     slot = schedule.slot_for(now.isoformat())
     if slot is None:
+        if _pre_decision_step_is_due(local, calendar):
+            return TickPlan(
+                local_time=local,
+                commands=(RUN_DAILY,),
+                session=today,
+                purpose=PRE_DECISION_PURPOSE,
+                reason=f"{PRE_DECISION_PURPOSE} step for {today} may start until "
+                f"{PRE_DECISION_CLOSES.strftime('%H:%M')}",
+            )
         why = "not a market session" if today not in calendar else "no slot is open"
         return TickPlan(local_time=local, reason=f"nothing due: {why}")
     run_due = ("paper-ops", "run-due", "--mode", config.mode)
     purpose = str(slot.purpose)
-    commands = (RUN_DAILY, run_due) if purpose == DECISION_PURPOSE else (run_due,)
     return TickPlan(
         local_time=local,
-        commands=commands,
+        commands=(run_due,),
         session=slot.session,
         purpose=purpose,
         reason=f"{purpose} slot for {slot.session} is open until "
         f"{slot.window_closes_at().strftime('%H:%M')}",
+    )
+
+
+def _pre_decision_step_is_due(local: datetime, calendar: ExecutionCalendar) -> bool:
+    """Whether a New York instant is in the pre-open window of a decision session.
+
+    The month end is the strategy's own rule over the calendar, never weekday
+    arithmetic, so the step and the decision always fall on the same session.
+    """
+    from stock_screener.strategies import is_decision_session
+
+    return PRE_DECISION_OPENS <= local.time() < PRE_DECISION_CLOSES and is_decision_session(
+        local.date().isoformat(), calendar=calendar
     )
 
 
@@ -636,14 +663,6 @@ def _execute(
         return _Outcome()
     log.line(plan.reason)
     for args in plan.commands:
-        if args != RUN_DAILY:
-            still = plan_tick(env.clock(), env.calendar, config)
-            if (still.session, still.purpose) != (plan.session, plan.purpose):
-                return _fail(
-                    log,
-                    f"FAILED: the {plan.purpose} window for {plan.session} closed before "
-                    "run-due could start; nothing is run late",
-                )
         lines: list[str] = []
 
         def keep(line: str, sink: list[str] = lines) -> None:
@@ -657,8 +676,11 @@ def _execute(
         if args == RUN_DAILY:
             if code != 0:
                 return _fail(
-                    log, f"FAILED: run-daily exited {code} for {plan.session}; run-due not run"
+                    log,
+                    f"FAILED: run-daily exited {code} on the {plan.purpose} step for "
+                    f"{plan.session}. Not retried",
                 )
+            log.line(f"ok: {plan.purpose} for {plan.session}")
             continue
         return _judge_run_due(code, lines, plan, log)
     return _Outcome()

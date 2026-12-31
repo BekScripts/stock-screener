@@ -12,6 +12,7 @@ Nothing here constructs a provider or a database session. Both are passed in, by
 `cli.py` in production and by fixtures in the tests.
 """
 
+from stock_screener.scanning.bars import last_bar_day, newest_bars_line
 from stock_screener.scanning.ingestion import (
     IngestionReport,
     select_text_filings,
@@ -32,6 +33,8 @@ __all__ = [
     "ScanResult",
     "ScanRow",
     "format_table",
+    "last_bar_day",
+    "newest_bars_line",
     "scan_market",
     "select_text_filings",
     "skipped_fundamentals_line",

@@ -1,4 +1,4 @@
-r"""Refresh the stored fundamentals overnight, so the decision slot does not have to.
+r"""Refresh the stored fundamentals overnight, so decision-day scoring does not have to.
 
 Run once per weekday night by `alphatrader-fundamentals.timer`, at 02:15 New
 York. One run:
@@ -12,15 +12,15 @@ York. One run:
 4. logs the stage's summary line and how long it took.
 
 The fundamentals refresh asks the SEC about every company and took 47 minutes
-on the operations machine (P2-T2), which the 30-minute decision slot cannot
-hold. The slot runs `run-daily --skip-fundamentals` instead and scores what
-this refresh stored (P2-T9).
+on the operations machine (P2-T2), too long for the pre-open scoring step on a
+decision day. That step runs `run-daily --skip-fundamentals` instead and scores
+what this refresh stored (P2-T9, P2-T11).
 
 It takes **no lock**. The tick's lock serialises the slots, and this run is
 hours away from every one of them; waiting on it could only let a slow refresh
 hold up a tick, never the reverse. systemd stops it after four hours
-(`RuntimeMaxSec=` in the unit), so it cannot still be writing when the 09:35
-slot opens. That stop arrives as SIGTERM; the refresh passes it on to
+(`RuntimeMaxSec=` in the unit), so it cannot still be writing when the 08:30
+tick starts. That stop arrives as SIGTERM; the refresh passes it on to
 `update-fundamentals`, waits for it to end, and counts the stop as a failure.
 
 A non-zero exit, a stop or any exception sends one alert through the tick's

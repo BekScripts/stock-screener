@@ -309,6 +309,7 @@ from stock_screener.research import (
 )
 from stock_screener.scanning import (
     format_table,
+    newest_bars_line,
     scan_market,
     skipped_fundamentals_line,
     update_benchmark,
@@ -322,6 +323,7 @@ from stock_screener.scanning import (
 )
 from stock_screener.scoring import (
     DEFAULT_RANKING_LIMIT,
+    current_score_date,
     enrich_candidates,
     format_explanation,
     format_rankings_table,
@@ -5238,8 +5240,20 @@ def run_daily_command(
             "--skip-fundamentals",
             help=(
                 "Run every stage except the fundamentals refresh, scoring the "
-                "fundamentals already stored. For the decision slot, whose window "
-                "the refresh does not fit; a nightly refresh keeps them current."
+                "fundamentals already stored. For the pre-decision scoring step, "
+                "whose window the refresh does not fit; a nightly refresh keeps "
+                "them current."
+            ),
+        ),
+    ] = False,
+    bars_before_score_date: Annotated[
+        bool,
+        typer.Option(
+            "--bars-before-score-date",
+            help=(
+                "Score on completed sessions only: neither fetch, store nor read a "
+                "price bar dated on or after the score date. For the pre-decision "
+                "scoring step, which runs before the open."
             ),
         ),
     ] = False,
@@ -5253,8 +5267,15 @@ def run_daily_command(
     With `--skip-fundamentals` the fundamentals stage is replaced by one line
     saying it was skipped and when the newest stored period was fetched. Every
     other stage runs as it does without the option, in the same order.
+
+    With `--bars-before-score-date` no company or benchmark bar dated on or after
+    the score date (today, in UTC) is fetched, stored or read, in scoring and in
+    the re-score after enrichment. One extra line names the newest bars used.
     """
     settings = _bootstrap()
+    # Read once and passed to every stage, so the bound and the date the scores
+    # carry are the same day. None leaves each stage exactly as it was.
+    bound = current_score_date() if bars_before_score_date else None
     market_data = build_market_data_provider(settings)
     fundamentals = None if skip_fundamentals else build_fundamentals_provider(settings)
 
@@ -5265,12 +5286,11 @@ def run_daily_command(
             typer.echo(f"universe: {update_universe(session, market_data).summary()}")
 
         with session_scope(factory) as session:
-            typer.echo(
-                f"market data: {update_market_data(session, market_data, settings).summary()}"
-            )
+            price_report = update_market_data(session, market_data, settings, bars_before=bound)
+            typer.echo(f"market data: {price_report.summary()}")
 
         with session_scope(factory) as session:
-            benchmark_report = update_benchmark(session, market_data, settings)
+            benchmark_report = update_benchmark(session, market_data, settings, bars_before=bound)
             typer.echo(f"benchmark {settings.benchmark_symbol}: {benchmark_report.summary()}")
 
         if fundamentals is None:
@@ -5282,7 +5302,10 @@ def run_daily_command(
                 typer.echo(f"fundamentals: {report.summary()}")
 
         with session_scope(factory) as session:
-            typer.echo(f"scoring: {score_market(session, settings).summary()}")
+            if bound is not None:
+                typer.echo(newest_bars_line(session, settings, bound))
+            scored = score_market(session, settings, score_date=bound, bars_before=bound)
+            typer.echo(f"scoring: {scored.summary()}")
 
         # Only now, with a preliminary ranking to choose from, is it worth
         # spending metered requests — on the few hundred companies a reader
@@ -5292,9 +5315,10 @@ def run_daily_command(
             _report_no_enrichment(settings)
         else:
             with session_scope(factory) as session:
-                typer.echo(
-                    f"enrichment: {enrich_candidates(session, profiles, settings).summary()}"
+                enriched = enrich_candidates(
+                    session, profiles, settings, score_date=bound, bars_before=bound
                 )
+                typer.echo(f"enrichment: {enriched.summary()}")
 
         with session_scope(factory) as session:
             rows = top_opportunities(session, limit=limit)

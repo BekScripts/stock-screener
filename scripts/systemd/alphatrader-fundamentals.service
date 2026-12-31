@@ -1,6 +1,6 @@
 # One AlphaTrader nightly fundamentals refresh: `stock-screener
-# update-fundamentals`, run outside every slot because it does not fit the
-# decision slot's window (P2-T9). Started only by
+# update-fundamentals`, run at night because it is too long for the pre-open
+# scoring step on a decision day (P2-T9). Started only by
 # alphatrader-fundamentals.timer, or by hand with
 # `sudo systemctl start alphatrader-fundamentals.service`.
 #

@@ -6,22 +6,31 @@ title: Schedule paper operations on the Linux operations machine
 # Schedule paper operations on the Linux operations machine
 
 This takes the operations machine, a mini PC running Ubuntu Server LTS with
-`systemd`, from a fresh clone to an installed, verified schedule. Three timers
-start one tick at 09:35, 12:00 and 16:00 New York time on weekdays. Each tick
-works out which slot, if any, is open, and runs it:
+`systemd`, from a fresh clone to an installed, verified schedule. Four timers
+start one tick at 08:30, 09:35, 12:00 and 16:00 New York time on weekdays. Each
+tick works out what, if anything, is due, and runs it:
 
 | Tick | Runs | When |
 | --- | --- | --- |
+| 08:30 | `run-daily --skip-fundamentals --bars-before-score-date` (the pre-decision scoring) | only on the last session of the month |
 | 09:35 | `paper-ops run-due` (the execution) | only on the session after a month-end decision |
 | 12:00 | `paper-ops run-due` (the observation) | every session except a month end |
-| 16:00 | `run-daily --skip-fundamentals`, then `paper-ops run-due` (the decision) | only on the last session of the month |
+| 16:00 | `paper-ops run-due` (the decision) | only on the last session of the month |
 
 At any other time, on a weekend or on a market holiday, a tick runs nothing.
 
-A fourth timer refreshes the stored fundamentals at 02:15 New York time on
+A fifth timer refreshes the stored fundamentals at 02:15 New York time on
 weekdays, outside every slot. The refresh asks the SEC about every company and
-takes most of an hour, which the decision slot's 30 minutes cannot hold, so the
-decision slot skips it and scores what the night's refresh stored.
+takes most of an hour, so the scoring step skips it and scores what the night's
+refresh stored.
+
+A decision day therefore runs in this order: 02:15 refresh, 08:30 scoring,
+16:00 decision. The decision refuses any score computed after 16:00, so the
+session is scored before the open, from the previous session's closing prices:
+`--bars-before-score-date` leaves out any bar dated the decision session, even
+one the data vendor already holds. The 08:30 step belongs to the tick. It is not
+a slot of the runtime's schedule, and it may start only until 09:25.
+
 Sessions and month ends come from the application's operational calendar, and
 slot times and windows from the schedule `run-due` uses. Nothing is configured
 twice.
@@ -98,13 +107,17 @@ A dry run prints the plan for an instant and runs nothing:
 ```bash
 cd ~/alpha-trader    # your clone
 uv run --frozen python scripts/alphatrader_tick.py --dry-run \
-  --config ~/.config/alphatrader/tick.toml --at 2026-12-31T16:00:05-05:00
+  --config ~/.config/alphatrader/tick.toml --at 2027-01-29T08:30:00-05:00
+uv run --frozen python scripts/alphatrader_tick.py --dry-run \
+  --config ~/.config/alphatrader/tick.toml --at 2027-01-29T16:00:05-05:00
 ```
 
 ```text
-at 2026-12-31T16:00:05-05:00 (mode OBSERVE_ONLY):
-  STRATEGY_DECISION slot for 2026-12-31 is open until 16:30
-  would run: stock-screener run-daily --skip-fundamentals
+at 2027-01-29T08:30:00-05:00 (mode OBSERVE_ONLY):
+  PRE_DECISION_SCORE step for 2027-01-29 may start until 09:25
+  would run: stock-screener run-daily --skip-fundamentals --bars-before-score-date
+at 2027-01-29T16:00:05-05:00 (mode OBSERVE_ONLY):
+  STRATEGY_DECISION slot for 2027-01-29 is open until 16:30
   would run: stock-screener paper-ops run-due --mode OBSERVE_ONLY
 ```
 
@@ -131,12 +144,17 @@ done
 grep -l '@[A-Z_]*@' /etc/systemd/system/alphatrader-tick* || echo "all placeholders filled"
 sudo systemd-analyze verify /etc/systemd/system/alphatrader-tick*
 sudo systemctl daemon-reload
-sudo systemctl enable --now alphatrader-tick-execution.timer \
-  alphatrader-tick-observation.timer alphatrader-tick-decision.timer
+sudo systemctl enable --now alphatrader-tick-prescore.timer \
+  alphatrader-tick-execution.timer alphatrader-tick-observation.timer \
+  alphatrader-tick-decision.timer
 ```
 
-None of these paths may contain a space or a `|`. Enable the three timers, not
+None of these paths may contain a space or a `|`. Enable the four timers, not
 the service: the service runs only when a timer starts it.
+
+On a machine that already runs the other timers, the same block adds
+`alphatrader-tick-prescore.timer` and refreshes the rest. Without it no
+decision session is scored in time and every month's decision is blocked.
 
 A tick missed while the machine was off does not run late when it comes back
 (`Persistent=false`). A late run would be refused anyway.
@@ -169,7 +187,7 @@ What the units do:
   instead.
 - **Four hours at most.** systemd stops the service after four hours
   (`RuntimeMaxSec=4h`), at 06:15 at the latest, so it is never still writing
-  when the 09:35 slot opens. The stop counts as a failure and alerts.
+  when the 08:30 tick starts. The stop counts as a failure and alerts.
 - **One alert on any failure.** A non-zero exit, the four-hour stop or any
   error sends one line through the tick's `alert_command`, starting
   `AlphaTrader fundamentals <date>: FAILED:`, and the service ends failed.
@@ -246,18 +264,19 @@ and a repeated decision could race the next one.
 ## 8. Turn the schedule off
 
 ```bash
-sudo systemctl disable --now alphatrader-tick-execution.timer \
-  alphatrader-tick-observation.timer alphatrader-tick-decision.timer
+sudo systemctl disable --now alphatrader-tick-prescore.timer \
+  alphatrader-tick-execution.timer alphatrader-tick-observation.timer \
+  alphatrader-tick-decision.timer
 TZ=America/New_York systemctl list-timers 'alphatrader-tick-*'   # shows none
 ```
 
 A tick already running finishes. To turn the schedule back on, run the same
 `enable --now` command as in step 4. To remove it completely, disable the
-timers, delete the four `alphatrader-tick*` files from `/etc/systemd/system`,
+timers, delete the five `alphatrader-tick*` files from `/etc/systemd/system`,
 and run `sudo systemctl daemon-reload`.
 
-The nightly fundamentals refresh has its own timer. Without it the decision
-slot scores fundamentals that only grow older, so turn it off only with the
+The nightly fundamentals refresh has its own timer. Without it the 08:30 step
+scores fundamentals that only grow older, so turn it off only with the
 ticks, or when you mean to refresh by hand:
 
 ```bash

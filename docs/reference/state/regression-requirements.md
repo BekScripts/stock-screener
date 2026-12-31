@@ -825,7 +825,7 @@ records, and a local bare repository as the push target.
 
 P2-T9 (added 2026-12-20) pins the decision-day refresh: `run-daily
 --skip-fundamentals` in `tests/integration/test_cli_scoring.py`, the tick's
-decision command in `tests/integration/test_alphatrader_tick_run.py`, the
+scoring command (moved before the open by P2-T11) in `tests/integration/test_alphatrader_tick_run.py`, the
 stored fetch time in `packages/data-access/tests/test_repositories.py`, and
 the nightly refresh, `scripts/refresh_fundamentals.py`, with its units in
 `tests/integration/test_p2_t9_decision_day_refresh.py`.
@@ -837,8 +837,8 @@ the nightly refresh, `scripts/refresh_fundamentals.py`, with its units in
 | `test_run_daily_skipping_fundamentals_names_when_the_stored_ones_were_fetched` | the skipped line names the newest stored `created_at`, in UTC |
 | `test_run_daily_skipping_fundamentals_says_unknown_when_nothing_is_stored` | with no stored quarter the line says `unknown` rather than inventing a time |
 | `test_restoring_an_existing_period_does_not_move_the_latest_fetch_time` | re-storing a quarter leaves the fetch time where its first store put it |
-| `test_month_end_runs_run_daily_without_the_fundamentals_refresh` | the decision slot runs `stock-screener run-daily --skip-fundamentals` |
-| `test_a_failing_run_daily_on_month_end_alerts_once` | a failed decision-day `run-daily` sends exactly one alert; `run-due` is not run |
+| `test_month_end_scores_before_the_open_from_stored_fundamentals_and_completed_bars` | the decision-day step runs `run-daily` with `--skip-fundamentals` |
+| `test_a_failing_run_daily_before_the_open_alerts_once` | a failed decision-day `run-daily` sends exactly one alert |
 | `test_a_held_tick_lock_does_not_delay_the_refresh` | the refresh takes no lock: a held tick lock neither delays nor stops it |
 | `test_a_failed_command_alerts_once_and_exits_non_zero` | a non-zero `update-fundamentals` sends one alert and exits 1 |
 | `test_a_sigterm_stops_the_command_alerts_once_and_exits_non_zero` | the script run as a process and sent SIGTERM, as at `RuntimeMaxSec=`, stops its child, alerts once and exits 1 |
@@ -846,6 +846,33 @@ the nightly refresh, `scripts/refresh_fundamentals.py`, with its units in
 | `test_systemd_stops_the_refresh_after_four_hours` | `RuntimeMaxSec=4h` on a `Type=exec` service, where systemd applies it |
 | `test_the_refresh_ends_before_the_first_slot_of_the_day` | 02:15 plus four hours ends before the earliest tick timer |
 | `test_a_refresh_missed_while_the_machine_was_off_never_fires_late` | the refresh timer has `Persistent=false` |
+
+P2-T11 (added 2026-12-31) pins scoring the decision session before its cutoff:
+the plans in `tests/unit/test_alphatrader_tick_plan.py`, the tick's handling in
+`tests/integration/test_alphatrader_tick_run.py`, the timer in
+`tests/integration/test_alphatrader_systemd_units.py`, and the bar bound and the
+whole day's sequence, through the real commands, in
+`tests/integration/test_p2_t11_pre_decision_scores.py`.
+
+| Test | Protects |
+| --- | --- |
+| `test_last_session_of_the_month_before_the_open_runs_run_daily_alone`, `test_last_session_of_the_month_just_outside_the_pre_open_window_runs_nothing` | the window is 08:30 inclusive to 09:25 exclusive, New York |
+| `test_a_day_that_is_not_the_last_session_of_the_month_scores_nothing_before_the_open`, `test_a_holiday_on_the_last_weekday_moves_the_pre_open_step_to_the_last_session` | the step falls on the calendar's month end, never a weekday's |
+| `test_the_pre_open_step_follows_new_york_time_on_both_sides_of_a_dst_change` | the window is New York time under EST and EDT |
+| `test_no_plan_scores_and_decides_and_no_runtime_slot_scores` | over seven months of days, no plan runs `run-daily` with `run-due`, and no runtime slot runs `run-daily` |
+| `test_the_month_end_decision_slot_runs_run_due_alone` | the 16:00 tick never scores |
+| `test_a_held_lock_before_the_open_scores_nothing_and_exits_busy` | the step runs under the tick's lock |
+| `test_the_prescore_timer_fires_at_half_past_eight_and_no_slot_does` | the timer's time, and that the runtime's schedule gained no slot |
+| `test_a_decision_session_or_future_bar_the_vendor_returns_is_not_stored`, `test_the_bounded_price_stages_ask_for_nothing_past_the_previous_day` | with the bound, neither price stage requests or stores a bar dated on or after the score date, whatever the vendor returns |
+| `test_under_the_bound_a_stored_partial_bar_changes_no_stored_score_column` | a partial company or benchmark bar already stored reaches no metric, in scoring or in the re-score after enrichment |
+| `test_without_the_bound_a_stored_partial_bar_changes_the_scores` | the control: the same bars do move the scores when nothing excludes them |
+| `test_with_only_completed_bars_the_bound_changes_nothing`, `test_run_daily_without_the_option_still_stores_and_scores_todays_bar` | the bound changes no score by itself, and every caller without it behaves as before |
+| `test_scored_at_half_past_eight_the_session_decides_at_the_close` | the schedule's own order, 08:30 `run-daily` then 16:00 `run-due`, produces a decision |
+| `test_the_scores_carry_the_instant_they_were_computed` | `calculated_at` is when the step ran |
+| `test_a_rescore_after_the_cutoff_refuses_the_decision_and_uses_no_older_row` | a re-score at 16:01 is refused with `STRATEGY_INPUT_AFTER_DECISION_TIME` |
+| `test_a_missed_scoring_step_blocks_the_decision_and_uses_no_older_session` | with no scores for the session the decision blocks, though the previous session's are stored |
+| `test_a_score_computed_at_the_cutoff_is_admitted`, `test_a_score_computed_one_second_after_the_cutoff_is_refused` | the admissibility boundary is unchanged |
+| `test_the_bound_score_availability_profile_is_unchanged` | the profile's fingerprint, which the runtime binds |
 
 ### The gate
 
