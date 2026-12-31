@@ -122,20 +122,23 @@ Points to know:
      `update-fundamentals` and logs to `fundamentals-YYYY-MM-DD.log`. It
      finishes by 06:15 at the latest.
   2. 08:30: the tick runs `run-daily --skip-fundamentals --bars-before-score-date`:
-     universe, prices, the benchmark, scoring and enrichment, everything except
-     the fundamentals refresh. If it fails, the tick alerts once.
+     universe, prices, the benchmark and scoring. It skips the fundamentals
+     refresh and vendor enrichment. If it fails, the tick alerts once.
   3. 16:00: the tick runs `paper-ops run-due`, which takes the decision from the
      scores stored at 08:30. It scores nothing itself.
 
-  In the tick log, `run-daily` prints these two lines before it scores:
+  In the tick log, `run-daily` prints two lines before it scores and one after:
 
   ```text
   fundamentals: skipped (--skip-fundamentals); newest stored fetched 2027-01-28T07:41:09+00:00
   price bars: only those before 2027-01-29; newest company 2027-01-28, newest benchmark SPY 2027-01-28
+  enrichment: skipped (--bars-before-score-date)
   ```
 
   Both newest bars should be the previous session's. No bar dated the decision
   session is fetched, stored or scored, even if the vendor already holds one.
+  Enrichment is skipped whatever provider is configured, because a vendor's
+  market cap carries no date and could reflect that morning's price.
 
   The fundamentals time, in UTC, is when the newest stored quarter was first fetched. It
   moves only when a refresh finds a new filing, so on a quiet night it can be

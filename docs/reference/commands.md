@@ -63,7 +63,7 @@ Installed as `stock-screener`; also reachable as `python -m stock_screener`.
 | `wrong-price` | Great Company, Wrong Price — strong businesses whose valuation score is poor. |
 | `improving` | The companies whose score has risen most over the window. |
 | `explain` | One company's latest score, metric by metric. Takes a ticker. |
-| `run-daily` | The whole nightly job: every update, then `score`, then `enrich`, then the ranking. `--skip-fundamentals` leaves out the fundamentals refresh; `--bars-before-score-date` neither fetches, stores nor scores a price bar dated on or after the score date. |
+| `run-daily` | The whole nightly job: every update, then `score`, then `enrich`, then the ranking. `--skip-fundamentals` leaves out the fundamentals refresh; `--bars-before-score-date` neither fetches, stores nor scores a price bar dated on or after the score date, and skips enrichment. |
 
 ### Point-in-time capture (Phase 8B)
 

@@ -116,9 +116,12 @@ on its session, so the session is scored at 08:30, before the open, by
 `run-daily --skip-fundamentals --bars-before-score-date`. No bar dated the
 decision session is fetched, stored or scored, so that day's price moves are not
 in the decision, as the bound score-availability profile already states. The
-bound covers daily bars only: a market cap or average volume that enrichment
-reads from the profile vendor carries no date, and is whatever the vendor quotes
-at that moment. The scores use fundamentals stored by the 02:15 refresh that
+same option skips vendor enrichment whatever is configured, because a vendor's
+market cap and average volume carry no date; a decision's scores are therefore
+`PRELIMINARY`, never re-scored as `FINAL`. One undated figure can still be in
+them: a vendor market cap stored by an earlier `enrich` or fundamentals refresh
+stays on the company and is preferred to the one calculated from the previous
+close. The scores use fundamentals stored by the 02:15 refresh that
 night, so a filing made during the decision day is not in them; it reaches the
 strategy at the next month's decision. If the night's refresh failed and could
 not be rerun before the scoring, the decision uses the previous night's fundamentals. The

@@ -5252,8 +5252,9 @@ def run_daily_command(
             "--bars-before-score-date",
             help=(
                 "Score on completed sessions only: neither fetch, store nor read a "
-                "price bar dated on or after the score date. For the pre-decision "
-                "scoring step, which runs before the open."
+                "price bar dated on or after the score date, and skip enrichment, "
+                "whose vendor figures carry no date. For the pre-decision scoring "
+                "step, which runs before the open."
             ),
         ),
     ] = False,
@@ -5269,8 +5270,10 @@ def run_daily_command(
     other stage runs as it does without the option, in the same order.
 
     With `--bars-before-score-date` no company or benchmark bar dated on or after
-    the score date (today, in UTC) is fetched, stored or read, in scoring and in
-    the re-score after enrichment. One extra line names the newest bars used.
+    the score date (today, in UTC) is fetched, stored or read, and one extra line
+    names the newest bars used. Enrichment is skipped whatever is configured: a
+    vendor's market cap is a quote of that moment with no date on it, so it could
+    put a later price into scores that otherwise rest on the previous close.
     """
     settings = _bootstrap()
     # Read once and passed to every stage, so the bound and the date the scores
@@ -5310,14 +5313,14 @@ def run_daily_command(
         # Only now, with a preliminary ranking to choose from, is it worth
         # spending metered requests — on the few hundred companies a reader
         # will actually see.
-        profiles = build_profile_provider(settings)
-        if profiles is None:
+        profiles = None if bars_before_score_date else build_profile_provider(settings)
+        if bars_before_score_date:
+            typer.echo("enrichment: skipped (--bars-before-score-date)")
+        elif profiles is None:
             _report_no_enrichment(settings)
         else:
             with session_scope(factory) as session:
-                enriched = enrich_candidates(
-                    session, profiles, settings, score_date=bound, bars_before=bound
-                )
+                enriched = enrich_candidates(session, profiles, settings)
                 typer.echo(f"enrichment: {enriched.summary()}")
 
         with session_scope(factory) as session:

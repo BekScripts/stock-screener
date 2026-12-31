@@ -663,6 +663,14 @@ def _execute(
         return _Outcome()
     log.line(plan.reason)
     for args in plan.commands:
+        if args != RUN_DAILY:
+            still = plan_tick(env.clock(), env.calendar, config)
+            if (still.session, still.purpose) != (plan.session, plan.purpose):
+                return _fail(
+                    log,
+                    f"FAILED: the {plan.purpose} window for {plan.session} closed before "
+                    "run-due could start; nothing is run late",
+                )
         lines: list[str] = []
 
         def keep(line: str, sink: list[str] = lines) -> None:

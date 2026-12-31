@@ -170,6 +170,37 @@ frozen clock and the mock providers. None touches the network, a real database,
 - If any existing test depends on the decision slot running `run-daily`, list
   it and say how you changed it.
 
+## Amendment (orchestrator ruling, 2026-12-31)
+
+The second stop condition above was met: run before the open, the price stage
+would store, and scoring would read, a partial bar dated the decision session if
+the vendor returned one. The work was stopped and reported. The ruling, which
+replaces that stop condition and adds to *What to change*:
+
+1. **A narrow, optional cutoff.** `run-daily` gains `--bars-before-score-date`.
+   With it, no bar dated on or after the score date is used, for companies and
+   for the benchmark alike:
+   - **fetch and storage**: the request ends on the day before, and a later bar
+     the vendor returns anyway is dropped before it is stored;
+   - **read**: scoring ignores such a bar already in the database;
+   - **re-score**: `enrich_candidates` accepts the same bound.
+2. **Enrichment is skipped under the option**, whatever provider is configured,
+   and `run-daily` prints `enrichment: skipped (--bars-before-score-date)`. A
+   vendor's market cap carries no date, so it could put a later price into scores
+   that rest on the previous close. The owner approved this correction on
+   2026-12-31. The re-score bound in item 1 stays as a guard; `run-daily` does
+   not reach it.
+3. **The pre-open step runs**
+   `run-daily --skip-fundamentals --bars-before-score-date`. Read the shorter
+   command in *What to change* and acceptance criterion 1 as this one.
+4. **The tick keeps its window re-check** immediately before any `run-due`,
+   including the 16:00 one that now runs alone. A window that closed after the
+   tick planned runs nothing, exits non-zero and alerts once.
+5. **Nothing else moves.** Without the option every caller behaves as before.
+   The score formula and `score_version`, the admissibility rule, the
+   availability profile, the runtime's schedule and binding, and every bound
+   fingerprint are unchanged.
+
 ## Done when
 
 The PR is merged. Installing it, enabling the timer and the first check on the

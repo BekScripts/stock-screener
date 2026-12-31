@@ -198,11 +198,15 @@ class Vendor:
         return {ticker: self.get_daily_prices(ticker, start, end) for ticker in tickers}
 
 
+@dataclass
 class Profiles:
     """A metered profile source whose figures carry no date."""
 
+    asked_for: list[str] = field(default_factory=list)
+
     def get_company_profile(self, ticker: str) -> CompanyProfile:
         """A profile that verifies, with a different market capitalisation."""
+        self.asked_for.append(ticker)
         return profile(ticker).model_copy(update={"market_cap": 1_500_000_000.0})
 
 
@@ -633,13 +637,11 @@ def test_run_daily_with_the_option_names_the_newest_bars_it_scored(machine: Mach
     )
 
 
-@pytest.mark.parametrize("enrich", [False, True], ids=["scored", "enriched"])
 def test_run_daily_with_the_option_scores_as_if_no_partial_bar_existed(
-    machine: Machine, tmp_path: Path, enrich: bool
+    machine: Machine, tmp_path: Path
 ) -> None:
-    # Every stage at once: the vendor returns partial bars, earlier ones are
-    # already stored, and enrichment, when it runs, re-scores what scoring wrote.
-    machine.profiles = Profiles() if enrich else None
+    # Every stage at once: the vendor returns partial bars and earlier ones are
+    # already stored.
     store_bars(machine.store, company_partial=True, benchmark_partial=True)
     clean = new_store(tmp_path / "clean.db")
     store_bars(clean)
@@ -647,8 +649,47 @@ def test_run_daily_with_the_option_scores_as_if_no_partial_bar_existed(
     code, output = machine.run_daily_at(ny(DECISION, "08:30:00"), BOUND)
 
     assert code == 0, output
-    assert ("rescored=3" in output) is enrich
-    assert machine.store.snapshots() == scored(clean, bars_before=None, enrich=enrich)
+    assert machine.store.snapshots() == scored(clean, bars_before=None)
+
+
+def test_run_daily_with_the_option_never_asks_a_configured_profile_vendor(
+    machine: Machine, tmp_path: Path
+) -> None:
+    machine.profiles = Profiles()
+    unenriched = new_store(tmp_path / "unenriched.db")
+    store_bars(unenriched)
+
+    code, output = machine.run_daily_at(ny(DECISION, "08:30:00"), BOUND)
+
+    assert code == 0, output
+    assert machine.profiles.asked_for == []
+    assert machine.store.snapshots() == scored(unenriched, bars_before=None)
+
+
+@pytest.mark.parametrize("profiles", [None, Profiles()], ids=["no vendor", "vendor configured"])
+def test_run_daily_with_the_option_says_enrichment_was_skipped(
+    machine: Machine, profiles: Profiles | None
+) -> None:
+    machine.profiles = profiles
+
+    _, output = machine.run_daily_at(ny(DECISION, "08:30:00"), BOUND)
+
+    assert [line for line in output.splitlines() if line.startswith("enrichment")] == [
+        "enrichment: skipped (--bars-before-score-date)"
+    ]
+
+
+def test_run_daily_without_the_option_still_enriches(machine: Machine, tmp_path: Path) -> None:
+    machine.profiles = Profiles()
+    enriched = new_store(tmp_path / "enriched.db")
+    store_bars(enriched, company_partial=True, benchmark_partial=True)
+
+    code, output = machine.run_daily_at(ny(DECISION, "08:30:00"))
+
+    assert code == 0, output
+    assert "enrichment: skipped" not in output
+    assert sorted(machine.profiles.asked_for) == sorted(SYMBOLS.values())
+    assert machine.store.snapshots() == scored(enriched, bars_before=None, enrich=True)
 
 
 def test_run_daily_without_the_option_still_stores_and_scores_todays_bar(

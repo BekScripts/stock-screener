@@ -861,10 +861,13 @@ whole day's sequence, through the real commands, in
 | `test_the_pre_open_step_follows_new_york_time_on_both_sides_of_a_dst_change` | the window is New York time under EST and EDT |
 | `test_no_plan_scores_and_decides_and_no_runtime_slot_scores` | over seven months of days, no plan runs `run-daily` with `run-due`, and no runtime slot runs `run-daily` |
 | `test_the_month_end_decision_slot_runs_run_due_alone` | the 16:00 tick never scores |
+| `test_a_window_that_closes_after_planning_runs_nothing_and_alerts_once` | the tick re-checks the slot's window immediately before any `run-due`; one that has closed runs nothing |
 | `test_a_held_lock_before_the_open_scores_nothing_and_exits_busy` | the step runs under the tick's lock |
 | `test_the_prescore_timer_fires_at_half_past_eight_and_no_slot_does` | the timer's time, and that the runtime's schedule gained no slot |
 | `test_a_decision_session_or_future_bar_the_vendor_returns_is_not_stored`, `test_the_bounded_price_stages_ask_for_nothing_past_the_previous_day` | with the bound, neither price stage requests or stores a bar dated on or after the score date, whatever the vendor returns |
-| `test_under_the_bound_a_stored_partial_bar_changes_no_stored_score_column` | a partial company or benchmark bar already stored reaches no metric, in scoring or in the re-score after enrichment |
+| `test_under_the_bound_a_stored_partial_bar_changes_no_stored_score_column` | a partial company or benchmark bar already stored reaches no metric, in scoring or in `enrich_candidates` called with the same bound |
+| `test_run_daily_with_the_option_never_asks_a_configured_profile_vendor`, `test_run_daily_with_the_option_says_enrichment_was_skipped` | with the option, `run-daily` skips enrichment whatever is configured, and says so |
+| `test_run_daily_without_the_option_still_enriches` | without it, enrichment is unchanged |
 | `test_without_the_bound_a_stored_partial_bar_changes_the_scores` | the control: the same bars do move the scores when nothing excludes them |
 | `test_with_only_completed_bars_the_bound_changes_nothing`, `test_run_daily_without_the_option_still_stores_and_scores_todays_bar` | the bound changes no score by itself, and every caller without it behaves as before |
 | `test_scored_at_half_past_eight_the_session_decides_at_the_close` | the schedule's own order, 08:30 `run-daily` then 16:00 `run-due`, produces a decision |

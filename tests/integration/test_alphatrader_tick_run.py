@@ -32,6 +32,7 @@ NEW_YORK = ZoneInfo("America/New_York")
 ORDINARY_NOON = datetime(2026, 12, 15, 12, 0, 5, tzinfo=NEW_YORK)
 MONTH_END_CLOSE = datetime(2026, 12, 31, 16, 0, 5, tzinfo=NEW_YORK)
 MONTH_END_PRE_OPEN = datetime(2026, 12, 31, 8, 30, 1, tzinfo=NEW_YORK)
+EXECUTION_OPEN = datetime(2027, 1, 4, 9, 35, 5, tzinfo=NEW_YORK)
 OBSERVED = "  slot        : SESSION_OBSERVATION for 2026-12-15"
 DECIDED = "  slot        : STRATEGY_DECISION for 2026-12-31"
 
@@ -107,6 +108,7 @@ class Harness:
     synchronised: bool = True
     secrets: tuple[str, ...] | None = ()
     runner: Callable[[Sequence[str], Callable[[str], None]], int] | None = None
+    tick_clock: Callable[[], datetime] | None = None
 
     @property
     def paths(self) -> tick.TickPaths:
@@ -122,7 +124,7 @@ class Harness:
 
     def run(self) -> int:
         env = tick.TickEnvironment(
-            clock=self.clock,
+            clock=self.tick_clock or self.clock,
             clock_synchronised=lambda: self.synchronised,
             run_command=self.runner or self.commands,
             send_alert=self.alerts,
@@ -312,6 +314,30 @@ def test_an_unsynchronised_clock_scores_nothing_before_the_open(harness: Harness
     code = harness.run()
 
     assert (code, harness.commands.ran) == (1, [])
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("planned", "started"),
+    [
+        (MONTH_END_CLOSE, MONTH_END_CLOSE + timedelta(minutes=31)),
+        (EXECUTION_OPEN, EXECUTION_OPEN + timedelta(minutes=26)),
+        (ORDINARY_NOON, ORDINARY_NOON + timedelta(minutes=121)),
+    ],
+    ids=["decision", "execution", "observation"],
+)
+def test_a_window_that_closes_after_planning_runs_nothing_and_alerts_once(
+    harness: Harness, planned: datetime, started: datetime
+) -> None:
+    # The clock jumps once the open slot is in the log: after the plan is made
+    # and before the command would start, as on a machine that slept in between.
+    _with_alerts(harness)
+    harness.tick_clock = lambda: started if "is open until" in harness.log_text() else planned
+
+    code = harness.run()
+
+    assert (code, harness.commands.ran, len(harness.alerts.sent)) == (1, [], 1)
+    assert "closed before run-due could start; nothing is run late" in harness.alerts.sent[0][1]
 
 
 @pytest.mark.integration
