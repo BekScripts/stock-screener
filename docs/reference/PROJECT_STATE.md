@@ -153,9 +153,16 @@ refreshed instrument mapping and universe (`CCO` no longer reproduces), confirm
 the risk policy, issue a strategy grant for the approved universe (a re-read
 universe always needs a new one), then install and rebind, arm and schedule.
 
-November's decision (2026-11-30) was not met. The target is the
-**2026-12-31** decision, executing **2027-01-04**, with a go/no-go on
-2026-12-30 (moved from 2026-12-28).
+November's decision (2026-11-30) was not met, nor was December's. The target
+is now the **2027-01-29** decision, executing **2027-02-01**.
+
+**A blocker found in the schedule** (2026-12-31). As scheduled, the month-end
+decision cannot succeed: the decision tick scores the session after the 16:00
+cutoff, and the strategy correctly refuses any score computed after it
+(`STRATEGY_INPUT_AFTER_DECISION_TIME`). The refusal is fail-closed: nothing is
+decided or executed. The December decision is skipped by owner decision.
+P2-T11 moves scoring before the open on a month's last session and leaves the
+admissibility rule unchanged.
 
 **A blocker found on the operations machine** (P2-T2, 2026-12-20). The
 decision slot gives `run-daily` 30 minutes, and on the mini PC it took
