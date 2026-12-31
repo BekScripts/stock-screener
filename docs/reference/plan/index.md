@@ -94,6 +94,7 @@ every output. Nothing submits an order. Window: **2026-12-11 to 2026-12-30** (th
 | [P2-T8](phase-2/P2-T8-install-the-digest-and-schedule-the-review.md) | Install the digest; schedule a weekday Claude review of it (after step 1 of P2-T5, before its practice run) | owner + orchestrator | P2-T1, P2-T7, step 1 of P2-T5 | blocked |
 | [P2-T9](phase-2/P2-T9-fit-the-decision-day-refresh.md) | Fit the decision-day refresh inside its 30-minute window: nightly fundamentals, `run-daily --skip-fundamentals` at 16:00 | agent | P1-T6, P2-T7 | merged (#66) |
 | [P2-T10](phase-2/P2-T10-resolve-repeated-venue-symbols.md) | Resolve a venue symbol listed twice (263 on 2026-12-21; 23 scored), which stops staging | agent | P1-T3 | merged (#68) |
+| [P2-T11](phase-2/P2-T11-score-before-the-decision-cutoff.md) | Score the decision session before its 16:00 cutoff: pre-open scoring on a month's last session, `run-due` alone at 16:00 | agent | P2-T9 | ready |
 
 ## [Phase 3 — The first paper cycle](phase-3/index.md)
 
