@@ -530,6 +530,20 @@ class PriceHistoryRepository:
             select(func.max(PriceHistory.date)).where(PriceHistory.company_id == company_id)
         )
 
+    def newest_date(self, *, until: date | None = None) -> date | None:
+        """Return the most recent stored session across every company.
+
+        Args:
+            until: Only consider sessions on or before this date.
+
+        Returns:
+            The session, or None when no bar qualifies.
+        """
+        statement = select(func.max(PriceHistory.date))
+        if until is not None:
+            statement = statement.where(PriceHistory.date <= until)
+        return self._session.scalar(statement)
+
     def list_for_company(
         self, company_id: int, *, since: date | None = None, until: date | None = None
     ) -> list[PriceHistory]:

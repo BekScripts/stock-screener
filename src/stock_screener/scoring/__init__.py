@@ -18,6 +18,7 @@ from stock_screener.scoring.engine import (
     ScoredCompany,
     ScoringRun,
     build_scores,
+    current_score_date,
     load_benchmark_returns,
     score_market,
 )
@@ -55,6 +56,7 @@ __all__ = [
     "ScoredCompany",
     "ScoringRun",
     "build_scores",
+    "current_score_date",
     "enrich_candidates",
     "format_explanation",
     "format_rankings_table",

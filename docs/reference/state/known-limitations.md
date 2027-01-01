@@ -110,13 +110,21 @@ reads, and a tick that finds the lock held runs nothing for its slot, so a
 digest started at a slot time costs that slot; the timer never fires late for
 that reason, and the how-to warns against a hand run just before a slot.
 
-**A decision scores the fundamentals refreshed the night before (P2-T9).** The
-decision slot runs `run-daily --skip-fundamentals`, because the fundamentals
-refresh takes most of an hour and the slot's window is 30 minutes. The scores a
-month-end decision reads use fundamentals stored by the 02:15 refresh that
+**A decision uses the previous session's closing prices and that night's
+fundamentals (P2-T9, P2-T11).** A decision admits only scores computed by 16:00
+on its session, so the session is scored at 08:30, before the open, by
+`run-daily --skip-fundamentals --bars-before-score-date`. No bar dated the
+decision session is fetched, stored or scored, so that day's price moves are not
+in the decision, as the bound score-availability profile already states. The
+same option skips vendor enrichment whatever is configured, because a vendor's
+market cap and average volume carry no date; a decision's scores are therefore
+`PRELIMINARY`, never re-scored as `FINAL`. One undated figure can still be in
+them: a vendor market cap stored by an earlier `enrich` or fundamentals refresh
+stays on the company and is preferred to the one calculated from the previous
+close. The scores use fundamentals stored by the 02:15 refresh that
 night, so a filing made during the decision day is not in them; it reaches the
 strategy at the next month's decision. If the night's refresh failed and could
-not be rerun by 09:00, the decision uses the previous night's fundamentals. The
+not be rerun before the scoring, the decision uses the previous night's fundamentals. The
 skipped line names when the newest stored quarter was first fetched, which a
 refresh that found nothing new does not move; whether the refresh ran is in its
 own log.

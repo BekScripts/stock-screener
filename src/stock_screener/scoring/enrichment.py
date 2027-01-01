@@ -108,6 +108,7 @@ def enrich_candidates(
     score_date: date | None = None,
     limit: int | None = None,
     score_version: str = CURRENT_SCORE_VERSION,
+    bars_before: date | None = None,
 ) -> EnrichmentReport:
     """Enrich the top preliminary candidates and re-score them.
 
@@ -118,6 +119,9 @@ def enrich_candidates(
         score_date: The day to enrich. Defaults to the most recent scored day.
         limit: How many candidates to enrich. Defaults to the configured limit.
         score_version: The formula version to read and rewrite.
+        bars_before: Re-score without any stored bar dated on or after this
+            day. Must be the bound the preliminary scores were computed under,
+            or the rewrite puts back the bars they left out.
 
     Returns:
         What the pass did, including its request accounting.
@@ -187,7 +191,9 @@ def enrich_candidates(
     session.expire_all()
 
     if enriched:
-        report.rescored = _rescore(session, settings, enriched, as_of, report)
+        report.rescored = _rescore(
+            session, settings, enriched, as_of, report, bars_before=bars_before
+        )
 
     log.info("enrichment complete", summary=report.summary())
     return report
@@ -211,6 +217,8 @@ def _rescore(
     tickers: Sequence[str],
     score_date: date,
     report: EnrichmentReport,
+    *,
+    bars_before: date | None,
 ) -> int:
     """Re-run the same formula over the enriched companies and rewrite their rows.
 
@@ -219,7 +227,7 @@ def _rescore(
     here, which is the whole point of verifying it — the preliminary pass could
     not apply the threshold to single-exchange volume.
     """
-    benchmark = load_benchmark_returns(session, settings.benchmark_symbol)
+    benchmark = load_benchmark_returns(session, settings.benchmark_symbol, bars_before=bars_before)
     # The same exchange rates the market-wide pass uses. Without a resolver a
     # foreign company's market capitalisation cannot be expressed in the currency
     # of its statements, so valuation and cash-vs-debt come back empty — and this
@@ -231,7 +239,15 @@ def _rescore(
         build_fx_provider(settings),
         max_age_days=settings.fx_max_rate_age_days,
     )
-    scored = build_scores(session, settings, benchmark, tickers=tickers, fx=fx, as_of=score_date)
+    scored = build_scores(
+        session,
+        settings,
+        benchmark,
+        tickers=tickers,
+        fx=fx,
+        as_of=score_date,
+        bars_before=bars_before,
+    )
 
     for row in scored:
         discrepancy = row.metrics.market_cap_discrepancy

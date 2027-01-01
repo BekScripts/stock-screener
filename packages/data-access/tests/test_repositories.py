@@ -291,6 +291,23 @@ def test_the_latest_stored_date_drives_the_incremental_price_fetch(session: Sess
 
 
 @pytest.mark.integration
+def test_the_newest_price_date_spans_every_company_and_stops_at_the_bound(
+    session: Session,
+) -> None:
+    repo = PriceHistoryRepository(session)
+    empty = repo.newest_date()
+    repo.upsert_bars(_company(session, "AAA"), [_bar(date(2026, 6, 29), 1.0)])
+    repo.upsert_bars(_company(session, "BBB"), [_bar(date(2026, 6, 30), 1.0)])
+    session.flush()
+
+    assert (empty, repo.newest_date(), repo.newest_date(until=date(2026, 6, 29))) == (
+        None,
+        date(2026, 6, 30),
+        date(2026, 6, 29),
+    )
+
+
+@pytest.mark.integration
 def test_writing_nothing_writes_nothing(session: Session) -> None:
     company_id = _company(session)
 

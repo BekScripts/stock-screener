@@ -41,7 +41,7 @@ from domain import (
     score_company,
 )
 from stock_screener.fx import FxRateResolver, build_fx_provider, pairs_needed
-from stock_screener.scanning import scan_market
+from stock_screener.scanning import last_bar_day, scan_market
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -119,12 +119,21 @@ class ScoringRun:
         return f"processed={len(self.rows)} {counts} persisted={self.persisted}"
 
 
-def load_benchmark_returns(session: Session, symbol: str) -> BenchmarkReturns:
+def current_score_date() -> date:
+    """Return the day an undated score run describes: today, in UTC."""
+    return datetime.now(UTC).date()
+
+
+def load_benchmark_returns(
+    session: Session, symbol: str, *, bars_before: date | None = None
+) -> BenchmarkReturns:
     """Return the benchmark's six- and twelve-month returns from stored bars.
 
     Args:
         session: Open database session.
         symbol: The benchmark's ticker.
+        bars_before: Read no stored bar dated on or after this day. None, the
+            default, reads every stored bar.
 
     Returns:
         The returns, each None when the stored history does not reach back far
@@ -132,7 +141,8 @@ def load_benchmark_returns(session: Session, symbol: str) -> BenchmarkReturns:
         leaves every company's market confirmation unscoreable rather than
         silently scoring relative strength against zero.
     """
-    bars = [to_price_bar(row) for row in BenchmarkPriceRepository(session).list_bars(symbol)]
+    stored = BenchmarkPriceRepository(session).list_bars(symbol, until=last_bar_day(bars_before))
+    bars = [to_price_bar(row) for row in stored]
     return BenchmarkReturns(
         symbol=symbol,
         return_6m=return_6m(bars),
@@ -149,6 +159,7 @@ def build_scores(
     limit: int | None = None,
     fx: FxRateResolver | None = None,
     as_of: date | None = None,
+    bars_before: date | None = None,
 ) -> list[ScoredCompany]:
     """Score companies from stored data without persisting anything.
 
@@ -166,6 +177,9 @@ def build_scores(
         fx: Resolves the rate each foreign company needs. None leaves their
             currency-sensitive metrics unavailable and touches nothing else.
         as_of: The date rates are wanted for.
+        bars_before: Read no stored bar dated on or after this day. None, the
+            default, reads every stored bar. `benchmark` must have been loaded
+            under the same bound.
 
     Returns:
         One entry per company examined, in ticker order.
@@ -177,6 +191,7 @@ def build_scores(
         bar_volume_basis=settings.bar_volume_basis,
         fx=fx,
         as_of=as_of,
+        bars_before=bars_before,
     )
     identifiers = {company.ticker: company.id for company in CompanyRepository(session).list_all()}
 
@@ -216,6 +231,7 @@ def score_market(
     score_date: date | None = None,
     persist: bool = True,
     coverage: str = MARKET_COVERAGE,
+    bars_before: date | None = None,
 ) -> ScoringRun:
     """Score every stored company and, by default, save the day's snapshots.
 
@@ -231,6 +247,8 @@ def score_market(
         coverage: Whether this run covers the market or one company. A
             single-stock run must pass `SINGLE_COVERAGE`, or its snapshot
             becomes the newest ranking and every ranking view shows one row.
+        bars_before: Score without any stored bar, company or benchmark, dated
+            on or after this day. None, the default, reads every stored bar.
 
     Returns:
         The run, holding one entry per company examined.
@@ -241,8 +259,8 @@ def score_market(
             market-wide ranking computed against the wrong denominator is worse
             than no ranking.
     """
-    as_of = score_date or datetime.now(UTC).date()
-    benchmark = load_benchmark_returns(session, settings.benchmark_symbol)
+    as_of = score_date or current_score_date()
+    benchmark = load_benchmark_returns(session, settings.benchmark_symbol, bars_before=bars_before)
     if benchmark.return_6m is None and benchmark.return_12m is None:
         log.warning(
             "no benchmark history: market confirmation cannot be scored, so every "
@@ -268,7 +286,14 @@ def score_market(
         log.info("fx rates resolved", pairs=len(needed), resolved=found, as_of=str(as_of))
 
     rows = build_scores(
-        session, settings, benchmark, tickers=tickers, limit=limit, fx=fx, as_of=as_of
+        session,
+        settings,
+        benchmark,
+        tickers=tickers,
+        limit=limit,
+        fx=fx,
+        as_of=as_of,
+        bars_before=bars_before,
     )
 
     persisted = 0

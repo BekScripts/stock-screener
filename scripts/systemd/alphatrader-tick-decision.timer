@@ -1,7 +1,7 @@
 # The decision slot: 16:00 New York, every weekday. On the last session of the
-# month the tick runs run-daily for the session and then run-due; on any other
-# day it runs nothing. There is no separate refresh timer: the refresh is the
-# first step of the same tick, so run-due never starts before it has finished.
+# month the tick runs run-due only; on any other day it runs nothing. It never
+# scores: the decision refuses any score computed after 16:00, so the 08:30 tick
+# (alphatrader-tick-prescore.timer) scores the session before the open.
 
 [Unit]
 Description=AlphaTrader tick at the 16:00 New York decision slot

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -43,7 +43,7 @@ else:
     tick = _load()
 CALENDAR = operational_calendar()
 RUN_DUE = ("paper-ops", "run-due", "--mode", "OBSERVE_ONLY")
-RUN_DAILY = ("run-daily", "--skip-fundamentals")
+RUN_DAILY = ("run-daily", "--skip-fundamentals", "--bars-before-score-date")
 
 
 def _ny(stamp: str) -> datetime:
@@ -73,10 +73,107 @@ def test_ordinary_session_at_the_execution_time_runs_nothing() -> None:
 
 
 @pytest.mark.unit
-def test_last_session_of_the_month_at_the_close_runs_run_daily_then_run_due() -> None:
+def test_last_session_of_the_month_at_the_close_runs_run_due_alone() -> None:
     plan = _plan(_ny("2026-12-31T16:00:05"))
 
-    assert (plan.commands, plan.purpose) == ((RUN_DAILY, RUN_DUE), "STRATEGY_DECISION")
+    assert (plan.commands, plan.purpose) == ((RUN_DUE,), "STRATEGY_DECISION")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("clock", ["08:30:00", "09:00:00", "09:24:59", "09:24:59.999999"])
+def test_last_session_of_the_month_before_the_open_runs_run_daily_alone(clock: str) -> None:
+    plan = _plan(_ny(f"2027-01-29T{clock}"))
+
+    assert (plan.commands, plan.purpose, plan.session) == (
+        (RUN_DAILY,),
+        "PRE_DECISION_SCORE",
+        "2027-01-29",
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("clock", ["08:29:59", "08:29:59.999999", "09:25:00", "09:29:59"])
+def test_last_session_of_the_month_just_outside_the_pre_open_window_runs_nothing(
+    clock: str,
+) -> None:
+    plan = _plan(_ny(f"2027-01-29T{clock}"))
+
+    assert plan.commands == ()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("day", ["2027-01-28", "2027-02-01", "2027-01-30", "2027-01-31"])
+def test_a_day_that_is_not_the_last_session_of_the_month_scores_nothing_before_the_open(
+    day: str,
+) -> None:
+    plan = _plan(_ny(f"{day}T08:30:00"))
+
+    assert plan.commands == ()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("day", "expected"),
+    [("2027-05-28", (RUN_DAILY,)), ("2027-05-31", ())],
+    ids=["the calendar's last session", "the last weekday, Memorial Day"],
+)
+def test_a_holiday_on_the_last_weekday_moves_the_pre_open_step_to_the_last_session(
+    day: str, expected: tuple[tuple[str, ...], ...]
+) -> None:
+    plan = _plan(_ny(f"{day}T08:30:00"))
+
+    assert plan.commands == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("utc", "expected"),
+    [
+        ("2026-10-30T12:29:59", ()),  # EDT: 08:29:59 New York
+        ("2026-10-30T12:30:00", (RUN_DAILY,)),  # EDT: 08:30
+        ("2026-10-30T13:25:00", ()),  # EDT: 09:25
+        ("2026-11-30T12:30:00", ()),  # EST: 07:30
+        ("2026-11-30T13:30:00", (RUN_DAILY,)),  # EST: 08:30
+        ("2027-02-26T13:30:00", (RUN_DAILY,)),  # EST, before the spring change
+        ("2027-03-31T12:30:00", (RUN_DAILY,)),  # EDT, after it
+        ("2027-03-31T13:30:00", ()),  # EDT: 09:30, the open
+    ],
+)
+def test_the_pre_open_step_follows_new_york_time_on_both_sides_of_a_dst_change(
+    utc: str, expected: tuple[tuple[str, ...], ...]
+) -> None:
+    plan = _plan(datetime.fromisoformat(utc).replace(tzinfo=UTC))
+
+    assert plan.commands == expected
+
+
+@pytest.mark.unit
+def test_the_pre_open_steps_utc_score_date_is_the_decision_session() -> None:
+    # `run-daily` dates its scores in UTC; the decision reads its session's.
+    steps = [_plan(_ny(f"{day}T08:30:00")) for day in ("2026-10-30", "2026-11-30")]
+
+    assert [step.local_time.astimezone(UTC).date().isoformat() for step in steps] == [
+        step.session for step in steps
+    ]
+
+
+@pytest.mark.unit
+def test_no_plan_scores_and_decides_and_no_runtime_slot_scores() -> None:
+    clocks = ("08:29:59", "08:30:00", "09:24:59", "09:25:00", "09:35:00", "12:00:00", "16:00:00")
+    plans = [
+        _plan(_ny(f"{date(2026, 12, 1) + timedelta(days=offset)}T{clock}"))
+        for offset in range(212)
+        for clock in clocks
+    ]
+
+    ran = {(plan.purpose, plan.commands) for plan in plans if plan.commands}
+
+    assert ran == {
+        ("PRE_DECISION_SCORE", (RUN_DAILY,)),
+        ("STRATEGY_DECISION", (RUN_DUE,)),
+        ("STRATEGY_EXECUTION", (RUN_DUE,)),
+        ("SESSION_OBSERVATION", (RUN_DUE,)),
+    }
 
 
 @pytest.mark.unit
@@ -167,7 +264,7 @@ def test_slots_follow_new_york_time_on_both_sides_of_a_dst_change(utc: str, expe
 def test_month_end_decision_before_the_autumn_dst_change_is_at_the_edt_close() -> None:
     plan = _plan(datetime(2026, 10, 30, 20, 0, 5, tzinfo=UTC))
 
-    assert (plan.commands, plan.session) == ((RUN_DAILY, RUN_DUE), "2026-10-30")
+    assert (plan.commands, plan.session) == ((RUN_DUE,), "2026-10-30")
 
 
 @pytest.mark.unit

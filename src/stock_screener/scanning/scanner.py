@@ -28,6 +28,7 @@ from data_access import (
     to_price_bar,
 )
 from domain import USD, VolumeBasis, build_company_metrics, evaluate_eligibility
+from stock_screener.scanning.bars import last_bar_day
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -98,6 +99,7 @@ def scan_market(
     bar_volume_basis: VolumeBasis = VolumeBasis.UNKNOWN,
     fx: FxRateResolver | None = None,
     as_of: date | None = None,
+    bars_before: date | None = None,
 ) -> ScanResult:
     """Calculate metrics and eligibility for every stored company.
 
@@ -115,6 +117,9 @@ def scan_market(
         bar_volume_basis: What the stored bars' volume represents. Decides
             whether the liquidity threshold can be applied to a figure derived
             from them.
+        bars_before: Read no stored bar dated on or after this day, so one an
+            earlier run stored cannot reach a metric. None, the default, reads
+            every stored bar.
 
     Returns:
         A `ScanResult` holding one row per company examined, in ticker order.
@@ -127,6 +132,7 @@ def scan_market(
 
     wanted = {ticker.upper() for ticker in tickers} if tickers else None
     rate_date = as_of or datetime.now(UTC).date()
+    last_day = last_bar_day(bars_before)
     rows: list[ScanRow] = []
 
     for company in companies.list_all():
@@ -135,7 +141,7 @@ def scan_market(
 
         profile = to_company_profile(company)
         periods = [to_financial_period(row) for row in snapshots.list_for_company(company.id)]
-        bars = [to_price_bar(row) for row in prices.list_for_company(company.id)]
+        bars = [to_price_bar(row) for row in prices.list_for_company(company.id, until=last_day)]
 
         # The reporting currency comes from the newest period rather than the
         # profile, for the same reason the metric engine prefers it: a vendor's

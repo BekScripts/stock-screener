@@ -1,0 +1,18 @@
+# The pre-open scoring step: 08:30 New York, every weekday. On the last session
+# of the month the tick runs run-daily, which scores the session from completed
+# sessions' bars, well before the 16:00 decision cutoff. On any other day it runs
+# nothing. This is a step of the tick, not a slot of the runtime's schedule.
+
+[Unit]
+Description=AlphaTrader tick at the 08:30 New York pre-decision scoring step
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:30:00 America/New_York
+# A tick missed while the machine was off must not fire late: scores written
+# after 16:00 are refused, and a run after the open would not be pre-open.
+Persistent=false
+AccuracySec=1s
+Unit=alphatrader-tick.service
+
+[Install]
+WantedBy=timers.target

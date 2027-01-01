@@ -31,6 +31,8 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "alphatrader_tick.py"
 NEW_YORK = ZoneInfo("America/New_York")
 ORDINARY_NOON = datetime(2026, 12, 15, 12, 0, 5, tzinfo=NEW_YORK)
 MONTH_END_CLOSE = datetime(2026, 12, 31, 16, 0, 5, tzinfo=NEW_YORK)
+MONTH_END_PRE_OPEN = datetime(2026, 12, 31, 8, 30, 1, tzinfo=NEW_YORK)
+EXECUTION_OPEN = datetime(2027, 1, 4, 9, 35, 5, tzinfo=NEW_YORK)
 OBSERVED = "  slot        : SESSION_OBSERVATION for 2026-12-15"
 DECIDED = "  slot        : STRATEGY_DECISION for 2026-12-31"
 
@@ -106,6 +108,7 @@ class Harness:
     synchronised: bool = True
     secrets: tuple[str, ...] | None = ()
     runner: Callable[[Sequence[str], Callable[[str], None]], int] | None = None
+    tick_clock: Callable[[], datetime] | None = None
 
     @property
     def paths(self) -> tick.TickPaths:
@@ -121,7 +124,7 @@ class Harness:
 
     def run(self) -> int:
         env = tick.TickEnvironment(
-            clock=self.clock,
+            clock=self.tick_clock or self.clock,
             clock_synchronised=lambda: self.synchronised,
             run_command=self.runner or self.commands,
             send_alert=self.alerts,
@@ -229,48 +232,59 @@ def test_an_unsynchronised_clock_runs_nothing_and_exits_non_zero(harness: Harnes
 
 
 @pytest.mark.integration
-def test_month_end_runs_run_daily_before_run_due(harness: Harness) -> None:
+def test_the_month_end_decision_slot_runs_run_due_alone(harness: Harness) -> None:
     harness.clock.now = MONTH_END_CLOSE
     harness.commands.scripts["paper-ops"] = ([DECIDED], 0)
 
     code = harness.run()
 
-    assert (code, harness.commands.names) == (0, ["run-daily", "run-due"])
+    assert (code, harness.commands.names) == (0, ["run-due"])
 
 
 @pytest.mark.integration
-def test_month_end_runs_run_daily_without_the_fundamentals_refresh(harness: Harness) -> None:
-    # P2-T9: the refresh does not fit the decision window; it runs nightly.
-    harness.clock.now = MONTH_END_CLOSE
-    harness.commands.scripts["paper-ops"] = ([DECIDED], 0)
-
-    harness.run()
-
-    assert harness.commands.ran[0] == (
-        "uv",
-        "run",
-        "--frozen",
-        "stock-screener",
-        "run-daily",
-        "--skip-fundamentals",
-    )
-
-
-@pytest.mark.integration
-def test_a_failing_run_daily_on_month_end_alerts_once(harness: Harness) -> None:
+def test_month_end_scores_before_the_open_from_stored_fundamentals_and_completed_bars(
+    harness: Harness,
+) -> None:
+    # P2-T9: the refresh runs nightly. P2-T11: scored pre-open, on bars dated
+    # before the score date only.
     _with_alerts(harness)
-    harness.clock.now = MONTH_END_CLOSE
+    harness.clock.now = MONTH_END_PRE_OPEN
+
+    code = harness.run()
+
+    assert (code, harness.alerts.sent) == (0, [])
+    assert harness.commands.ran == [
+        (
+            "uv",
+            "run",
+            "--frozen",
+            "stock-screener",
+            "run-daily",
+            "--skip-fundamentals",
+            "--bars-before-score-date",
+        )
+    ]
+    assert "PRE_DECISION_SCORE step for 2026-12-31" in harness.log_text()
+
+
+@pytest.mark.integration
+def test_a_failing_run_daily_before_the_open_alerts_once(harness: Harness) -> None:
+    _with_alerts(harness)
+    harness.clock.now = MONTH_END_PRE_OPEN
     harness.commands.scripts["run-daily"] = (["Traceback (most recent call last):"], 1)
 
     harness.run()
 
     assert len(harness.alerts.sent) == 1
-    assert "FAILED: run-daily exited 1 for 2026-12-31; run-due not run" in harness.alerts.sent[0][1]
+    assert (
+        "FAILED: run-daily exited 1 on the PRE_DECISION_SCORE step for 2026-12-31"
+        in harness.alerts.sent[0][1]
+    )
 
 
 @pytest.mark.integration
-def test_a_failing_run_daily_on_month_end_stops_before_run_due(harness: Harness) -> None:
-    harness.clock.now = MONTH_END_CLOSE
+def test_a_failing_run_daily_before_the_open_runs_nothing_else(harness: Harness) -> None:
+    harness.clock.now = MONTH_END_PRE_OPEN
     harness.commands.scripts["run-daily"] = (["Traceback (most recent call last):"], 1)
 
     code = harness.run()
@@ -279,16 +293,51 @@ def test_a_failing_run_daily_on_month_end_stops_before_run_due(harness: Harness)
 
 
 @pytest.mark.integration
-def test_run_daily_finishing_after_the_decision_window_does_not_run_run_due_late(
-    harness: Harness,
-) -> None:
-    harness.clock.now = MONTH_END_CLOSE
-    harness.commands.advance["run-daily"] = timedelta(minutes=31)
+def test_a_held_lock_before_the_open_scores_nothing_and_exits_busy(harness: Harness) -> None:
+    _with_alerts(harness)
+    harness.clock.now = MONTH_END_PRE_OPEN
+    lock = harness.tmp / "logs" / "tick.lock"
+    lock.parent.mkdir(parents=True)
+    with lock.open("a") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        code = harness.run()
+
+    assert (code, harness.commands.ran, len(harness.alerts.sent)) == (tick.EXIT_BUSY, [], 1)
+
+
+@pytest.mark.integration
+def test_an_unsynchronised_clock_scores_nothing_before_the_open(harness: Harness) -> None:
+    harness.clock.now = MONTH_END_PRE_OPEN
+    harness.synchronised = False
 
     code = harness.run()
 
-    assert (code, harness.commands.names) == (1, ["run-daily"])
-    assert "closed before run-due could start" in harness.log_text()
+    assert (code, harness.commands.ran) == (1, [])
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("planned", "started"),
+    [
+        (MONTH_END_CLOSE, MONTH_END_CLOSE + timedelta(minutes=31)),
+        (EXECUTION_OPEN, EXECUTION_OPEN + timedelta(minutes=26)),
+        (ORDINARY_NOON, ORDINARY_NOON + timedelta(minutes=121)),
+    ],
+    ids=["decision", "execution", "observation"],
+)
+def test_a_window_that_closes_after_planning_runs_nothing_and_alerts_once(
+    harness: Harness, planned: datetime, started: datetime
+) -> None:
+    # The clock jumps once the open slot is in the log: after the plan is made
+    # and before the command would start, as on a machine that slept in between.
+    _with_alerts(harness)
+    harness.tick_clock = lambda: started if "is open until" in harness.log_text() else planned
+
+    code = harness.run()
+
+    assert (code, harness.commands.ran, len(harness.alerts.sent)) == (1, [], 1)
+    assert "closed before run-due could start; nothing is run late" in harness.alerts.sent[0][1]
 
 
 @pytest.mark.integration
@@ -541,18 +590,32 @@ def test_without_timedatectl_the_clock_counts_as_unsynchronised(
     assert tick.ntp_synchronised() is False
 
 
+def _would_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], at: str) -> list[str]:
+    """The commands a dry run at an instant prints."""
+    code = tick.main(["--dry-run", "--config", str(tmp_path / "none.toml"), "--at", at])
+
+    assert code == 0
+    return [line.strip() for line in capsys.readouterr().out.splitlines() if "would run:" in line]
+
+
 @pytest.mark.integration
-def test_dry_run_at_an_instant_prints_the_plan_and_runs_nothing(
+def test_dry_run_at_the_month_end_close_prints_run_due_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = tick.main(
-        ["--dry-run", "--config", str(tmp_path / "none.toml"), "--at", "2026-12-31T16:00:05-05:00"]
-    )
+    shown = _would_run(tmp_path, capsys, "2026-12-31T16:00:05-05:00")
 
-    out = capsys.readouterr().out
-    assert code == 0
-    assert "would run: stock-screener run-daily" in out
-    assert "would run: stock-screener paper-ops run-due --mode OBSERVE_ONLY" in out
+    assert shown == ["would run: stock-screener paper-ops run-due --mode OBSERVE_ONLY"]
+
+
+@pytest.mark.integration
+def test_dry_run_before_the_month_end_open_prints_the_scoring_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shown = _would_run(tmp_path, capsys, "2026-12-31T08:30:00-05:00")
+
+    assert shown == [
+        "would run: stock-screener run-daily --skip-fundamentals --bars-before-score-date"
+    ]
 
 
 @pytest.mark.integration

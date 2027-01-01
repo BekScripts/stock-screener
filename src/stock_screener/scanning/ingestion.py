@@ -39,6 +39,7 @@ from data_access import (
     to_filing,
 )
 from domain import is_supported_listing, normalise_ticker
+from stock_screener.scanning.bars import last_bar_day
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -189,6 +190,7 @@ def update_market_data(
     limit: int | None = None,
     today: date | None = None,
     since: date | None = None,
+    bars_before: date | None = None,
 ) -> IngestionReport:
     """Refresh daily price history for stored companies.
 
@@ -206,6 +208,8 @@ def update_market_data(
             bound a first run against a metered provider.
         today: Treat this as the current date. Injected so tests are not
             dependent on when they run.
+        bars_before: Neither request nor store a bar dated on or after this day,
+            whatever the provider returns. None, the default, sets no bound.
 
     Returns:
         Counts for the pass.
@@ -218,7 +222,7 @@ def update_market_data(
     companies = CompanyRepository(session)
     prices = PriceHistoryRepository(session)
 
-    as_of = today or datetime.now(UTC).date()
+    as_of = _request_end(today or datetime.now(UTC).date(), bars_before)
     default_start = since or (as_of - timedelta(days=settings.price_history_days))
 
     # Pair each company with the last session already stored, so the fetch
@@ -230,15 +234,52 @@ def update_market_data(
     # Passing `since` starts every company at that date instead, and the unique
     # constraint on `(company_id, date)` makes the overlap a no-op.
     selected = [
-        (company_id, ticker, None if since else prices.latest_date(company_id))
+        (
+            company_id,
+            ticker,
+            None if since else _resume_day(prices.latest_date(company_id), bars_before),
+        )
         for company_id, ticker in _select_companies(companies, tickers, limit)
     ]
 
     for batch in _batches(selected, settings.provider_batch_size):
-        _ingest_price_batch(batch, provider, prices, default_start, as_of, report)
+        _ingest_price_batch(batch, provider, prices, default_start, as_of, report, bars_before)
 
     log.info("market data updated", summary=report.summary())
     return report
+
+
+def _request_end(as_of: date, bars_before: date | None) -> date:
+    """The last session to ask a provider for. Its `end` is inclusive."""
+    last = last_bar_day(bars_before)
+    return as_of if last is None else min(as_of, last)
+
+
+def _resume_day(stored: date | None, bars_before: date | None) -> date | None:
+    """The stored session to resume from, ignoring one the bound excludes.
+
+    A bar already stored past the bound would otherwise start the request after
+    it ends.
+    """
+    last = last_bar_day(bars_before)
+    return stored if stored is None or last is None else min(stored, last)
+
+
+def _bars_within(
+    bars: Sequence[PriceBar], bars_before: date | None, *, symbol: str
+) -> list[PriceBar]:
+    """Keep only the bars the bound allows, whatever the provider returned."""
+    if bars_before is None:
+        return list(bars)
+    kept = [bar for bar in bars if bar.date < bars_before]
+    if len(kept) < len(bars):
+        log.warning(
+            "provider returned bars past the bound; not stored",
+            symbol=symbol,
+            dropped=len(bars) - len(kept),
+            bars_before=str(bars_before),
+        )
+    return kept
 
 
 #: Recorded beside every figure this pass writes, so a liquidity decision can be
@@ -342,6 +383,7 @@ def _ingest_price_batch(
     default_start: date,
     as_of: date,
     report: IngestionReport,
+    bars_before: date | None = None,
 ) -> None:
     """Fetch and store one batch, degrading to per-ticker on a batch failure."""
     # One request serves the whole batch, so the window has to be the widest any
@@ -365,7 +407,7 @@ def _ingest_price_batch(
         if ticker in failed:
             continue
 
-        bars = bars_by_ticker.get(ticker)
+        bars = _bars_within(bars_by_ticker.get(ticker) or [], bars_before, symbol=ticker)
         if not bars:
             # The provider simply has no coverage for this symbol — a gap, not a
             # failure, and not something to retry tomorrow.
@@ -412,6 +454,7 @@ def update_benchmark(
     *,
     today: date | None = None,
     since: date | None = None,
+    bars_before: date | None = None,
 ) -> IngestionReport:
     """Refresh the broad-market benchmark's daily price history.
 
@@ -430,6 +473,8 @@ def update_benchmark(
             session. The benchmark bounds every market-relative figure, so a
             company history deeper than this series buys nothing — a backfill of
             one is only useful alongside a backfill of the other.
+        bars_before: Neither request nor store a bar dated on or after this day,
+            whatever the provider returns. None, the default, sets no bound.
 
     Returns:
         Counts for the pass, covering the single benchmark symbol.
@@ -441,8 +486,8 @@ def update_benchmark(
     prices = BenchmarkPriceRepository(session)
     symbol = normalise_ticker(settings.benchmark_symbol)
 
-    as_of = today or datetime.now(UTC).date()
-    stored = None if since else prices.latest_date(symbol)
+    as_of = _request_end(today or datetime.now(UTC).date(), bars_before)
+    stored = None if since else _resume_day(prices.latest_date(symbol), bars_before)
     start = (
         stored - timedelta(days=_PRICE_OVERLAP_DAYS)
         if stored is not None
@@ -451,7 +496,9 @@ def update_benchmark(
 
     report.processed += 1
     try:
-        bars = provider.get_daily_prices(symbol, start, as_of)
+        bars = _bars_within(
+            provider.get_daily_prices(symbol, start, as_of), bars_before, symbol=symbol
+        )
     except ProviderAuthError:
         log.error("benchmark halted: the provider rejected the credentials")
         raise

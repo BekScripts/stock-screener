@@ -162,7 +162,9 @@ cutoff, and the strategy correctly refuses any score computed after it
 (`STRATEGY_INPUT_AFTER_DECISION_TIME`). The refusal is fail-closed: nothing is
 decided or executed. The December decision is skipped by owner decision.
 P2-T11 moves scoring before the open on a month's last session and leaves the
-admissibility rule unchanged.
+admissibility rule unchanged. It is built, not installed: the 08:30 tick scores
+from completed sessions' bars only, and the 16:00 tick runs `run-due` alone.
+Installing it and enabling its timer are owner steps.
 
 **A blocker found on the operations machine** (P2-T2, 2026-12-20). The
 decision slot gives `run-daily` 30 minutes, and on the mini PC it took
