@@ -15,7 +15,7 @@ operations, and the missed session must stay missed.
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -59,6 +59,10 @@ EASTERN = ZoneInfo("America/New_York")
 
 #: The armed window's instant, used throughout.
 DEC_31 = datetime(2026, 12, 31, 16, 0, tzinfo=EASTERN)
+
+#: When the window is armed: the day before its cutoff. Fixed, because an arm
+#: time read from the clock is refused for good once the cutoff has passed.
+_ARMED_AT = datetime(2026, 12, 29, 12, 0, tzinfo=EASTERN)
 
 needs_frozen = pytest.mark.skipif(
     not (R1_6 / "h2_prospective_protocol_v1.json").is_file(),
@@ -265,7 +269,7 @@ def test_a_decision_for_any_other_session_is_permitted() -> None:
 
 
 def test_the_derived_window_is_never_the_missed_session() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
 
     assert window["decision_session"] != "2026-09-30"
     assert window["decision_session"] == "2026-12-31"
@@ -277,7 +281,7 @@ def test_the_derived_window_is_never_the_missed_session() -> None:
 
 
 def test_the_window_is_derived_not_supplied() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
 
     assert window["derived_automatically"] is True
     assert window["manually_supplied"] is False
@@ -285,14 +289,14 @@ def test_the_window_is_derived_not_supplied() -> None:
 
 
 def test_the_window_derives_its_own_execution_reference() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
 
     assert window["execution_reference_session"] == "2027-01-04"
     assert window["execution_reference_derived"] is True
 
 
 def test_the_arm_cutoff_is_the_preceding_session_close() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
 
     assert window["preceding_session"] == "2026-12-30"
     assert window["arm_cutoff"].startswith("2026-12-30T16:00")
@@ -316,7 +320,7 @@ def test_arming_exactly_at_the_cutoff_is_permitted() -> None:
 
 
 def test_the_calendar_derivation_records_that_it_is_rule_based() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
 
     calendar = calendar_derivation(window)
 
@@ -331,7 +335,7 @@ def test_the_calendar_derivation_records_that_it_is_rule_based() -> None:
 
 
 def _sequence() -> dict[str, Any]:
-    return capture_sequence(derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC)))
+    return capture_sequence(derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT))
 
 
 def test_the_sequence_puts_current_only_sources_before_the_instant() -> None:
@@ -379,9 +383,7 @@ def test_the_score_may_be_computed_after_the_instant() -> None:
 
 
 def test_the_runbook_names_the_one_unrecoverable_stage() -> None:
-    runbook = decision_day_runbook(
-        derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
-    )
+    runbook = decision_day_runbook(derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT))
 
     assert "Stage A" in runbook["the_one_thing_that_cannot_be_recovered"]
     assert all(c["consumes_observation"] is False for c in runbook["checkpoints"])
@@ -546,7 +548,7 @@ def _arm(root: Path, **overrides: Any) -> Any:
     activation = _activate(root)
     arguments: dict[str, Any] = {
         "activation": activation,
-        "window": derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC)),
+        "window": derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT),
         "candidate_sha256": "a" * 64,
         "protocol_v2_sha256": "b" * 64,
         "capture_sequence_sha256": "d" * 64,
@@ -571,7 +573,7 @@ def test_a_v2_arm_requires_a_v2_activation(tmp_path: Path) -> None:
         arm_v2(
             tmp_path,
             activation=fake,
-            window=derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC)),
+            window=derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT),
             candidate_sha256="a" * 64,
             protocol_v2_sha256="b" * 64,
             capture_sequence_sha256="d" * 64,
@@ -636,14 +638,14 @@ def test_the_arm_records_the_derived_window(tmp_path: Path) -> None:
 
 
 def test_every_derived_timestamp_is_timezone_aware() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
 
     for key in ("decision_instant", "arm_cutoff", "armed_at"):
         assert datetime.fromisoformat(window[key]).tzinfo is not None
 
 
 def test_the_december_instant_carries_standard_time() -> None:
-    window = derive_window(after=date(2026, 9, 30), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2026, 9, 30), armed_at=_ARMED_AT)
     instant = datetime.fromisoformat(window["decision_instant"])
 
     # December is EST, five hours behind UTC.
@@ -651,7 +653,7 @@ def test_the_december_instant_carries_standard_time() -> None:
 
 
 def test_a_summer_instant_carries_daylight_time() -> None:
-    window = derive_window(after=date(2027, 3, 31), armed_at=datetime.now(UTC))
+    window = derive_window(after=date(2027, 3, 31), armed_at=_ARMED_AT)
     instant = datetime.fromisoformat(window["decision_instant"])
 
     # June is EDT, four hours behind UTC.
